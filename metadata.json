@@ -1,0 +1,6 @@
+{
+  "name": "AUTOLAB 3D",
+  "description": "Plateforme interactive de simulation mécanique et d'ingénierie automobile en 3D temps réel — Moteur, Embrayage, Boîte de vitesses, Freinage, Suspension, Direction et Vue Éclatée.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
