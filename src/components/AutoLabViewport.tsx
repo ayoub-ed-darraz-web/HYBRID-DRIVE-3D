@@ -51,7 +51,7 @@ export const AutoLabViewport: React.FC<AutoLabViewportProps> = ({
   }>({
     pos: new THREE.Vector3(3.4, 1.85, 3.3),
     target: new THREE.Vector3(0.15, 0.45, 0),
-    active: false,
+    active: true,
   });
 
   useEffect(() => {
@@ -65,6 +65,11 @@ export const AutoLabViewport: React.FC<AutoLabViewportProps> = ({
   useEffect(() => {
     const container = canvasMountRef.current;
     if (!container) return;
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     // 1. Software WebGL detection
     const isSoftwareGl = (() => {
@@ -106,9 +111,13 @@ export const AutoLabViewport: React.FC<AutoLabViewportProps> = ({
     scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
     pmremGenerator.dispose();
 
-    // 3. Camera & OrbitControls
+    // 3. Camera & OrbitControls (with smooth cinematic entrance from slightly wider angle)
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
-    camera.position.set(3.4, 1.85, 3.3);
+    if (prefersReducedMotion || isSoftwareGl) {
+      camera.position.set(3.4, 1.85, 3.3);
+    } else {
+      camera.position.set(4.15, 2.25, 4.05);
+    }
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.target.set(0.15, 0.45, 0);
@@ -117,6 +126,8 @@ export const AutoLabViewport: React.FC<AutoLabViewportProps> = ({
     controls.minDistance = 0.75;
     controls.maxDistance = 11.5;
     controls.maxPolarAngle = Math.PI * 0.52;
+    controls.autoRotate = false;
+    controls.autoRotateSpeed = 1.4;
     controls.update();
 
     // Cancel scripted camera transition if user manually grabs OrbitControls
@@ -126,11 +137,11 @@ export const AutoLabViewport: React.FC<AutoLabViewportProps> = ({
     controls.addEventListener('start', handleControlsStart);
 
     // 4. Balanced 3-Point Studio Lighting Rig + Softboxes
-    const hemiLight = new THREE.HemisphereLight(0xbae6fd, 0x1e293b, 1.25);
+    const hemiLight = new THREE.HemisphereLight(0xbae6fd, 0x1e293b, 1.3);
     hemiLight.position.set(0, 12, 0);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff7ed, 2.8);
+    const keyLight = new THREE.DirectionalLight(0xfff7ed, 2.85);
     keyLight.position.set(4.5, 6.5, 4.0);
     if (!isSoftwareGl) {
       keyLight.castShadow = true;
@@ -147,17 +158,17 @@ export const AutoLabViewport: React.FC<AutoLabViewportProps> = ({
     }
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.65);
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.75);
     rimLight.position.set(-5.0, 3.5, -4.2);
     scene.add(rimLight);
 
-    const fillLight = new THREE.DirectionalLight(0xe2e8f0, 1.35);
+    const fillLight = new THREE.DirectionalLight(0xe2e8f0, 1.4);
     fillLight.position.set(-2.5, 2.0, 4.5);
     scene.add(fillLight);
 
     if (!isSoftwareGl) {
       RectAreaLightUniformsLib.init();
-      const topSoftbox = new THREE.RectAreaLight(0xffffff, 2.4, 4.2, 1.8);
+      const topSoftbox = new THREE.RectAreaLight(0xffffff, 2.5, 4.4, 1.9);
       topSoftbox.position.set(0, 3.4, 0);
       topSoftbox.lookAt(0, 0.4, 0);
       scene.add(topSoftbox);
@@ -169,35 +180,35 @@ export const AutoLabViewport: React.FC<AutoLabViewportProps> = ({
     floorGeo.rotateX(-Math.PI / 2);
     const floorMat = new THREE.MeshStandardMaterial({
       color: 0x0d1117,
-      roughness: 0.78,
-      metalness: 0.22,
+      roughness: 0.76,
+      metalness: 0.24,
     });
     const floorMesh = new THREE.Mesh(floorGeo, floorMat);
     floorMesh.position.y = -0.005;
     floorMesh.receiveShadow = true;
     floorGroup.add(floorMesh);
 
-    // Subtle radial contact shadow under vehicle (offset +0.015 on Y to prevent Z-fighting)
+    // Subtle radial contact shadow under vehicle (offset +0.012 on Y to prevent Z-fighting)
     const shadowCanvas = document.createElement('canvas');
     shadowCanvas.width = 256;
     shadowCanvas.height = 256;
     const sCtx = shadowCanvas.getContext('2d');
     if (sCtx) {
       const grad = sCtx.createRadialGradient(128, 128, 18, 128, 128, 124);
-      grad.addColorStop(0, 'rgba(0,0,0,0.78)');
-      grad.addColorStop(0.65, 'rgba(0,0,0,0.38)');
+      grad.addColorStop(0, 'rgba(0,0,0,0.82)');
+      grad.addColorStop(0.65, 'rgba(0,0,0,0.40)');
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       sCtx.fillStyle = grad;
       sCtx.fillRect(0, 0, 256, 256);
     }
     const shadowTex = new THREE.CanvasTexture(shadowCanvas);
-    const contactShadowGeo = new THREE.PlaneGeometry(4.9, 2.5);
+    const contactShadowGeo = new THREE.PlaneGeometry(5.1, 2.6);
     contactShadowGeo.rotateX(-Math.PI / 2);
     const contactShadowMat = new THREE.MeshBasicMaterial({
       map: shadowTex,
       transparent: true,
       depthWrite: false,
-      opacity: 0.75,
+      opacity: 0.78,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -206,8 +217,8 @@ export const AutoLabViewport: React.FC<AutoLabViewportProps> = ({
     contactShadowMesh.position.set(0, 0.012, 0);
     floorGroup.add(contactShadowMesh);
 
-    // Engineering turntable metric ring
-    const ringGeo = new THREE.RingGeometry(2.55, 2.58, 64);
+    // Engineering turntable outer metric ring + inner hybrid accent ring
+    const ringGeo = new THREE.RingGeometry(2.58, 2.61, 64);
     ringGeo.rotateX(-Math.PI / 2);
     const ringMat = new THREE.MeshBasicMaterial({
       color: 0x1e293b,
@@ -219,9 +230,25 @@ export const AutoLabViewport: React.FC<AutoLabViewportProps> = ({
     const ringMesh = new THREE.Mesh(ringGeo, ringMat);
     ringMesh.position.y = 0.018;
     floorGroup.add(ringMesh);
+
+    const innerRingGeo = new THREE.RingGeometry(2.42, 2.435, 64);
+    innerRingGeo.rotateX(-Math.PI / 2);
+    const innerRingMat = new THREE.MeshBasicMaterial({
+      color: 0x06b6d4,
+      transparent: true,
+      opacity: 0.32,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const innerRingMesh = new THREE.Mesh(innerRingGeo, innerRingMat);
+    innerRingMesh.position.y = 0.018;
+    floorGroup.add(innerRingMesh);
+
     scene.add(floorGroup);
 
-    // 6. Build Complete Vehicle & Mechanical Assembly Rig
+    // 6. Build Complete Hybrid Vehicle & Mechanical Assembly Rig
     const mats = createAutoLabMaterials(renderer, isSoftwareGl);
     const rig: AnimatedVehicleRig = buildCompleteVehicleRig(mats);
     scene.add(rig.rootGroup);
@@ -255,7 +282,7 @@ export const AutoLabViewport: React.FC<AutoLabViewportProps> = ({
           if (!curr.visible) return false;
           curr = curr.parent;
         }
-        // When X-Ray mode is active, skip exterior shell meshes so user can click internal engine/gearbox directly through the body!
+        // When X-Ray mode is active, skip exterior shell meshes so user can click internal hybrid/engine/gearbox components directly through the body
         if (simStateRef.current.xrayMode) {
           const cid = m.userData.componentId as string;
           if (
@@ -356,8 +383,8 @@ export const AutoLabViewport: React.FC<AutoLabViewportProps> = ({
       const s = simStateRef.current;
       const telemetry = computeMechanicalTelemetry(s, elapsedSec);
 
-      // Advance mechanical angles from exact RPM values (visual speed scaled by 0.08 so individual strokes & gears are clearly observable)
-      const visualTimeScale = 0.085;
+      // Advance mechanical angles from exact RPM values
+      const visualTimeScale = prefersReducedMotion ? 0.03 : 0.085;
       const crankOmega = ((telemetry.effectiveEngineRpm * Math.PI * 2) / 60) * visualTimeScale;
       const inputOmega = ((telemetry.gearboxInputRpm * Math.PI * 2) / 60) * visualTimeScale;
       const outputOmega = ((telemetry.gearboxOutputRpm * Math.PI * 2) / 60) * visualTimeScale;
@@ -392,6 +419,9 @@ export const AutoLabViewport: React.FC<AutoLabViewportProps> = ({
       } else {
         selectionBoxHelper.visible = false;
       }
+
+      // 360-degree interactive turntable rotation when enabled
+      controls.autoRotate = Boolean(s.autoRotate360 && !prefersReducedMotion);
 
       // Smooth damped camera preset transition
       if (activeCameraTransitionRef.current.active) {
@@ -441,6 +471,8 @@ export const AutoLabViewport: React.FC<AutoLabViewportProps> = ({
       contactShadowMat.dispose();
       ringGeo.dispose();
       ringMat.dispose();
+      innerRingGeo.dispose();
+      innerRingMat.dispose();
       renderer.dispose();
     };
   }, []);
@@ -456,6 +488,9 @@ export const AutoLabViewport: React.FC<AutoLabViewportProps> = ({
       data-active-section={simState.activeSection}
       data-selected-component={selectedInfo.id}
       data-engine-running={String(simState.engineRunning)}
+      data-hybrid-mode={simState.hybridMode}
+      data-headlights-on={String(simState.headlightsOn)}
+      data-auto-rotate={String(simState.autoRotate360)}
     >
       {/* Dedicated WebGL Mount Container outside React overlays */}
       <div ref={canvasMountRef} className="w-full h-full" />

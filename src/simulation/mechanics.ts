@@ -1,14 +1,19 @@
 /**
- * Core Automotive Mechanical Simulation & Kinematics Engine
- * Pure, deterministic calculations for Engine, Clutch, Manual Gearbox,
- * Braking, Drivetrain, Steering (Ackermann), and Suspension.
+ * Core Automotive Mechanical & Hybrid Powertrain Simulation Engine
+ * Pure, deterministic calculations for Gasoline Engine (Moteur thermique),
+ * Electric Motor (Moteur électrique), High-Voltage Battery (Batterie HV),
+ * 4 Interactive Driving Modes (THERMIQUE, ÉLECTRIQUE, HYBRIDE, RÉGÉNÉRATION),
+ * Clutch, Manual Gearbox, Drivetrain, Steering (Ackermann), and Suspension.
  */
 
 export type GearPosition = 'N' | '1' | '2' | '3' | '4' | '5' | '6' | 'R';
 
+export type HybridDriveMode = 'thermique' | 'electrique' | 'hybride' | 'regeneration';
+
 export type LabSectionId =
   | 'home'
   | 'garage'
+  | 'hybrid'
   | 'engine'
   | 'transmission'
   | 'braking'
@@ -36,11 +41,14 @@ export const GEAR_SPECS: Record<GearPosition, GearSpec> = {
 };
 
 export const FINAL_DRIVE_RATIO = 3.94;
-export const WHEEL_RADIUS_M = 0.33; // 225/45 R17 tire radius in meters
+export const WHEEL_RADIUS_M = 0.33;
 
 export interface SimulationControlsState {
   engineRunning: boolean;
-  targetRpm: number; // 800 - 7000 RPM when running
+  hybridMode: HybridDriveMode;
+  accelerationPercent: number; // 0 to 100% accelerator pedal position (Accélération — التسارع)
+  batteryChargePercent: number; // 15 to 95% conceptual HV battery state of charge (Batterie HV)
+  targetRpm: number; // 800 to 7000 RPM control demand
   clutchPedal: number; // 0 (released/engaged) to 100 (fully pressed/disengaged)
   brakePedal: number; // 0 (released) to 100 (max braking)
   gear: GearPosition;
@@ -55,6 +63,8 @@ export interface SimulationControlsState {
   activeSection: LabSectionId;
   powerFlowVisible: boolean;
   soundEnabled: boolean;
+  headlightsOn: boolean;
+  autoRotate360: boolean;
 }
 
 export interface CylinderKinematics {
@@ -70,6 +80,7 @@ export interface CylinderKinematics {
 
 export interface MechanicalTelemetry {
   effectiveEngineRpm: number;
+  electricMotorRpm: number;
   engineTempC: number;
   oilPressureBar: number;
   clutchCouplingFactor: number; // 0 = disconnected, 1 = fully locked
@@ -84,19 +95,43 @@ export interface MechanicalTelemetry {
   engineTorqueNm: number;
   wheelTorqueNm: number;
   brakeHydraulicPressureBar: number;
-  brakePadClearanceMm: number; // 2.5 mm at 0% brake -> 0.0 mm at contact
+  brakePadClearanceMm: number;
   brakeDiscTempC: number;
-  brakingDecelerationFactor: number; // 0..1 reduction in rotation speed
+  brakingDecelerationFactor: number;
   powerTransferActive: boolean;
+  // Hybrid system telemetry
+  thermalFlowActive: boolean;
+  electricFlowActive: boolean;
+  regenerativeFlowActive: boolean;
+  thermalContributionPercent: number;
+  electricContributionPercent: number;
+  hybridOperatingStatusFr: string;
+  hybridOperatingStatusAr: string;
+  batteryStateStatusFr: string;
+  batteryDeltaRatePerSec: number; // +%/sec when charging in regeneration, -%/sec when discharging
   ackermannLeftWheelRad: number;
   ackermannRightWheelRad: number;
-  suspensionDisplacementM: [number, number, number, number]; // FL, FR, RL, RR vertical offsets
+  suspensionDisplacementM: [number, number, number, number];
+}
+
+/**
+ * Converts acceleration pedal percentage (0..100%) to target RPM (800..7000 RPM).
+ */
+export function accelerationToRpm(accelerationPercent: number): number {
+  const clamped = Math.max(0, Math.min(100, accelerationPercent));
+  return Math.round(800 + (clamped / 100) * 6200);
+}
+
+/**
+ * Converts target RPM (800..7000 RPM) to acceleration pedal percentage (0..100%).
+ */
+export function rpmToAcceleration(rpm: number): number {
+  const clamped = Math.max(800, Math.min(7000, rpm));
+  return Math.round(((clamped - 800) / 6200) * 100);
 }
 
 /**
  * Computes exact crank-slider kinematics for a single cylinder.
- * y(theta) = r * cos(theta) + sqrt(l^2 - r^2 * sin^2(theta))
- * phi(theta) = -arcsin((r / l) * sin(theta))
  */
 export function computeCrankSlider(
   crankAngleRad: number,
@@ -120,11 +155,6 @@ export function computeFourCylinderBank(
   crankRadius: number = 0.045,
   rodLength: number = 0.145
 ): CylinderKinematics[] {
-  // Firing order 1-3-4-2:
-  // Cylinder 1 (index 0): phase offset 0
-  // Cylinder 2 (index 1): phase offset 3 * PI (540 deg)
-  // Cylinder 3 (index 2): phase offset 1 * PI (180 deg)
-  // Cylinder 4 (index 3): phase offset 2 * PI (360 deg)
   const cycleOffsets = [0, 3 * Math.PI, Math.PI, 2 * Math.PI];
   const twoPi = Math.PI * 2;
   const fourPi = Math.PI * 4;
@@ -134,11 +164,6 @@ export function computeFourCylinderBank(
     const crankPinAngleRad = cycleAngle % twoPi;
     const { pistonY, rodAngleRad } = computeCrankSlider(crankPinAngleRad, crankRadius, rodLength);
 
-    // 4-stroke cycle phases over [0, 4*PI):
-    // [0, PI): Admission (Intake valve open, piston moves TDC -> BDC)
-    // [PI, 2*PI): Compression (Both valves closed, piston moves BDC -> TDC)
-    // [2*PI, 3*PI): Combustion / Détente (Both valves closed, power stroke TDC -> BDC)
-    // [3*PI, 4*PI): Échappement (Exhaust valve open, piston moves BDC -> TDC)
     let strokePhaseFr: CylinderKinematics['strokePhaseFr'] = 'Admission';
     let intakeValveLift = 0;
     let exhaustValveLift = 0;
@@ -184,7 +209,6 @@ export function computeClutchCoupling(clutchPedalPercent: number): {
   const releaseBearingTravelMm = (clamped / 100) * 24;
   const separationMm = (clamped / 100) * 12;
 
-  // Bite zone between 20% and 75% pedal depression
   let couplingFactor = 1;
   let stateFr: MechanicalTelemetry['clutchStateFr'] = 'Embrayé (Couplé)';
 
@@ -206,8 +230,6 @@ export function computeClutchCoupling(clutchPedalPercent: number): {
 
 /**
  * Validates whether a manual transmission gear change is physically permissible.
- * Prevents gear transitions when engine is running and clutch is not depressed (>= 65%),
- * and prevents shifting into Reverse while forward vehicle speed exceeds 5 km/h.
  */
 export function validateGearTransition(
   currentGear: GearPosition,
@@ -220,7 +242,6 @@ export function validateGearTransition(
     return { allowed: true };
   }
 
-  // When engine is running, shifting into any gear (other than Neutral) requires pressing the clutch pedal
   if (engineRunning && targetGear !== 'N' && clutchPedalPercent < 65) {
     return {
       allowed: false,
@@ -229,7 +250,6 @@ export function validateGearTransition(
     };
   }
 
-  // Prevent engaging Reverse while moving forward > 5 km/h
   if (targetGear === 'R' && currentVehicleSpeedKmh > 5) {
     return {
       allowed: false,
@@ -238,7 +258,6 @@ export function validateGearTransition(
     };
   }
 
-  // Prevent jumping directly from 6th gear to 1st gear at high speed (> 70 km/h) to prevent mechanical over-rev
   if (targetGear === '1' && currentVehicleSpeedKmh > 70) {
     return {
       allowed: false,
@@ -252,7 +271,6 @@ export function validateGearTransition(
 
 /**
  * Computes Ackermann steering angles for front-left and front-right wheels.
- * Inner wheel steers slightly sharper than outer wheel to trace concentric turning circles.
  */
 export function computeAckermannSteering(
   steeringAngleDeg: number,
@@ -270,17 +288,18 @@ export function computeAckermannSteering(
   const outerRad = Math.atan(wheelbaseM / (turnRadius + trackWidthM / 2));
 
   if (clampedDeg > 0) {
-    // Turning left (+ angle)
     return { leftWheelRad: innerRad, rightWheelRad: outerRad };
   } else {
-    // Turning right (- angle)
     return { leftWheelRad: -outerRad, rightWheelRad: -innerRad };
   }
 }
 
 /**
- * Computes complete instant mechanical telemetry across Engine, Clutch, Gearbox,
- * Drivetrain, Brakes, Steering, and Suspension.
+ * Computes complete instant mechanical and hybrid telemetry across the 4 driving modes:
+ * - MODE A: THERMIQUE (Gasoline engine only, electric motor inactive)
+ * - MODE B: ÉLECTRIQUE (Electric motor & HV battery only, gasoline engine inactive)
+ * - MODE C: HYBRIDE (Both gasoline engine and electric motor active simultaneously)
+ * - MODE D: RÉGÉNÉRATION (Regenerative braking: kinetic energy from wheels & electric generator recharges HV battery)
  */
 export function computeMechanicalTelemetry(
   state: SimulationControlsState,
@@ -292,77 +311,177 @@ export function computeMechanicalTelemetry(
   const brakePadClearanceMm = Number((2.5 * (1 - brakeClamped / 100)).toFixed(2));
   const brakingDecelerationFactor = brakeClamped / 100;
 
-  // Effective engine RPM: 0 if engine OFF, otherwise targetRpm reduced slightly if braking against an engaged clutch
-  let effectiveEngineRpm = 0;
+  const baseDemandRpm = Math.max(800, Math.min(7000, state.targetRpm));
+  const accelNorm = Math.max(0, Math.min(1, (baseDemandRpm - 800) / 6200));
+  const gearSpec = GEAR_SPECS[state.gear];
+
+  let useThermal = false;
+  let useElectric = false;
+  let isRegenerating = false;
+  let thermalShare = 0;
+  let electricShare = 0;
+  let hybridOperatingStatusFr = 'Système Hybride à l’Arrêt';
+  let hybridOperatingStatusAr = 'النظام الهجين متوقف';
+  let batteryStateStatusFr = 'Batterie HV en Veille';
+  let batteryDeltaRatePerSec = 0;
+
   if (state.engineRunning) {
-    const baseRpm = Math.max(800, Math.min(7000, state.targetRpm));
-    const gearRatio = GEAR_SPECS[state.gear].ratio;
-    const loadDrag =
-      gearRatio !== 0 ? clutch.couplingFactor * brakingDecelerationFactor * 0.45 : 0;
-    effectiveEngineRpm = Math.round(Math.max(650, baseRpm * (1 - loadDrag)));
+    if (state.hybridMode === 'regeneration' || (brakeClamped >= 15 && gearSpec.ratio !== 0)) {
+      // MODE D — RÉGÉNÉRATION (or active braking recovery)
+      isRegenerating = true;
+      useThermal = false;
+      useElectric = false;
+      thermalShare = 0;
+      electricShare = 0;
+      hybridOperatingStatusFr = 'MODE RÉGÉNÉRATION — Freinage Régénératif (Roues → Générateur → Batterie HV)';
+      hybridOperatingStatusAr = 'وضع استرجاع الطاقة — شحن البطارية عالية الجهد عبر الكبح';
+      if (state.batteryChargePercent >= 95) {
+        batteryStateStatusFr = 'Limite de Récupération Régénérative Atteinte (95 % max)';
+        batteryDeltaRatePerSec = 0;
+      } else {
+        batteryStateStatusFr = 'Récupération Cinétique Active → Recharge Batterie HV';
+        batteryDeltaRatePerSec = Number((0.18 + accelNorm * 0.25).toFixed(2));
+      }
+    } else if (state.hybridMode === 'thermique') {
+      // MODE A — THERMIQUE (Gasoline combustion engine only; electric motor inactive)
+      useThermal = true;
+      useElectric = false;
+      isRegenerating = false;
+      thermalShare = 100;
+      electricShare = 0;
+      hybridOperatingStatusFr = 'MODE THERMIQUE — Propulsion Essence Seule (Moteur Électrique Inactif)';
+      hybridOperatingStatusAr = 'الوضع الحراري — دفع بمحرك الاحتراق الداخلي فقط';
+      batteryStateStatusFr = 'Batterie HV Maintenue (Moteur Électrique Inactif)';
+      batteryDeltaRatePerSec = 0;
+    } else if (state.hybridMode === 'electrique') {
+      // MODE B — ÉLECTRIQUE (Electric motor & HV battery only; gasoline engine inactive)
+      useThermal = false;
+      useElectric = true;
+      isRegenerating = false;
+      thermalShare = 0;
+      electricShare = 100;
+      hybridOperatingStatusFr = 'MODE ÉLECTRIQUE — Propulsion 100 % Électrique (Moteur Thermique Coupé)';
+      hybridOperatingStatusAr = 'الوضع الكهربائي — دفع كهربائي بالكامل من البطارية عالية الجهد';
+      batteryStateStatusFr = 'Décharge Batterie HV → Alimentation Moteur Électrique';
+      batteryDeltaRatePerSec =
+        state.batteryChargePercent > 15 ? Number((-(0.12 + accelNorm * 0.28)).toFixed(2)) : 0;
+    } else {
+      // MODE C — HYBRIDE (Both Gasoline Engine AND Electric Motor active simultaneously!)
+      useThermal = true;
+      useElectric = true;
+      isRegenerating = false;
+      // Dynamic power split based on acceleration demand
+      const dynamicElecShare = Math.round(42 - accelNorm * 12); // 42% at low speed, 30% at high speed
+      electricShare = dynamicElecShare;
+      thermalShare = 100 - dynamicElecShare;
+      hybridOperatingStatusFr =
+        'MODE HYBRIDE — Synergie Simultanée Moteur Thermique + Moteur Électrique';
+      hybridOperatingStatusAr = 'الوضع الهجين — عمل متزامن للمحرك الحراري والمحرك الكهربائي';
+      batteryStateStatusFr = 'Assistance Hybride Active (Batterie HV + Moteur Thermique)';
+      batteryDeltaRatePerSec =
+        state.batteryChargePercent > 18 ? Number((-(0.05 + accelNorm * 0.12)).toFixed(2)) : 0;
+    }
   }
 
-  // Engine torque curve approximation (peak 320 Nm around 3800 RPM)
+  let effectiveEngineRpm = 0;
+  if (state.engineRunning && useThermal) {
+    const loadDrag =
+      gearSpec.ratio !== 0 ? clutch.couplingFactor * brakingDecelerationFactor * 0.45 : 0;
+    effectiveEngineRpm = Math.round(Math.max(650, baseDemandRpm * (1 - loadDrag)));
+  }
+
   let engineTorqueNm = 0;
   if (state.engineRunning && effectiveEngineRpm > 0) {
     const norm = (effectiveEngineRpm - 800) / 6200;
-    engineTorqueNm = Math.round(185 + 145 * Math.sin(Math.min(1, Math.max(0, norm)) * Math.PI * 0.85));
+    engineTorqueNm = Math.round(
+      185 + 145 * Math.sin(Math.min(1, Math.max(0, norm)) * Math.PI * 0.85)
+    );
   }
 
-  // Gearbox input shaft RPM = Engine RPM * clutch coupling (reduced by braking resistance when coupled)
-  const rawInputRpm = effectiveEngineRpm * clutch.couplingFactor;
-  const gearSpec = GEAR_SPECS[state.gear];
+  const brakeSlowdown = Math.max(0, 1 - brakingDecelerationFactor * 0.95);
+  const thermalInputRpm = effectiveEngineRpm * clutch.couplingFactor;
+  const electricBaseRpm =
+    state.engineRunning && (useElectric || isRegenerating) ? baseDemandRpm : 0;
 
-  let gearboxInputRpm = Math.round(rawInputRpm);
+  // In ÉLECTRIQUE or RÉGÉNÉRATION mode, the driveline/wheels and electric motor rotate even with gasoline engine at 0 RPM
+  const rawActiveInputRpm = useThermal
+    ? thermalInputRpm
+    : useElectric || isRegenerating
+    ? electricBaseRpm * (gearSpec.ratio !== 0 ? 1 : 0.5)
+    : 0;
+
+  // In regeneration mode with brakePedal == 0, simulate coasting deceleration rotation so wheels & generator visibly spin
+  const effectiveSlowdown =
+    state.hybridMode === 'regeneration' && brakeClamped === 0
+      ? 0.65
+      : 0.25 + 0.75 * brakeSlowdown;
+
+  let gearboxInputRpm = Math.round(rawActiveInputRpm * effectiveSlowdown);
   let gearboxOutputRpm = 0;
   let driveshaftRpm = 0;
   let wheelRpm = 0;
   let wheelTorqueNm = 0;
 
-  if (gearSpec.ratio !== 0 && clutch.couplingFactor > 0.01 && state.engineRunning) {
-    // Braking slows down the drivetrain output proportionally
-    const brakeSlowdown = Math.max(0, 1 - brakingDecelerationFactor * 0.95);
-    gearboxInputRpm = Math.round(rawInputRpm * (0.25 + 0.75 * brakeSlowdown));
+  const canTransmitToWheels =
+    state.engineRunning &&
+    gearSpec.ratio !== 0 &&
+    ((useThermal && clutch.couplingFactor > 0.01) ||
+      (!useThermal && (useElectric || isRegenerating)));
+
+  if (canTransmitToWheels) {
     gearboxOutputRpm = Number((gearboxInputRpm / gearSpec.ratio).toFixed(1));
     driveshaftRpm = gearboxOutputRpm;
     wheelRpm = Number((driveshaftRpm / FINAL_DRIVE_RATIO).toFixed(1));
+    const electricAssistTorque = useElectric ? 140 : isRegenerating ? -95 : 0;
+    const combinedInputTorque =
+      engineTorqueNm * clutch.couplingFactor + electricAssistTorque;
     const rawWheelTorque =
-      engineTorqueNm *
-      clutch.couplingFactor *
-      Math.abs(gearSpec.ratio) *
-      FINAL_DRIVE_RATIO *
-      0.92; // 92% mechanical efficiency
+      combinedInputTorque * Math.abs(gearSpec.ratio) * FINAL_DRIVE_RATIO * 0.92;
     wheelTorqueNm = Math.round(rawWheelTorque * brakeSlowdown);
   }
 
-  // Vehicle speed in km/h from wheel RPM and radius: v = (|wheelRpm| * 2 * PI * R / 60) * 3.6
+  // Electric motor RPM: 0 in THERMIQUE mode; active in ÉLECTRIQUE, HYBRIDE, and RÉGÉNÉRATION modes
+  const electricMotorRpm =
+    state.engineRunning && (useElectric || isRegenerating)
+      ? Math.round(Math.abs(driveshaftRpm) * 1.4 || electricBaseRpm * 0.6)
+      : 0;
+
   const wheelCircumferenceM = 2 * Math.PI * WHEEL_RADIUS_M;
   const vehicleSpeedKmh = Number(
     ((Math.abs(wheelRpm) * wheelCircumferenceM * 60) / 1000).toFixed(1)
   );
 
-  // Engine temperature & oil pressure
-  const engineTempC = state.engineRunning
-    ? Number((84 + (effectiveEngineRpm / 7000) * 18).toFixed(1))
-    : 24.0;
-  const oilPressureBar = state.engineRunning
-    ? Number((1.8 + (effectiveEngineRpm / 7000) * 3.4).toFixed(1))
-    : 0.0;
+  const regenerativeFlowActive =
+    state.engineRunning &&
+    (isRegenerating || (brakeClamped >= 10 && Math.abs(wheelRpm) > 1));
 
-  // Brake disc temperature rises when braking while wheels are turning
+  const thermalFlowActive =
+    state.engineRunning && useThermal && effectiveEngineRpm > 0 && !regenerativeFlowActive;
+
+  const electricFlowActive =
+    state.engineRunning && useElectric && electricMotorRpm > 0 && !regenerativeFlowActive;
+
+  const powerTransferActive =
+    canTransmitToWheels && Math.abs(wheelRpm) > 0.5;
+
+  const engineTempC =
+    state.engineRunning && useThermal
+      ? Number((84 + (effectiveEngineRpm / 7000) * 18).toFixed(1))
+      : state.engineRunning
+      ? 46.0
+      : 24.0;
+
+  const oilPressureBar =
+    state.engineRunning && useThermal
+      ? Number((1.8 + (effectiveEngineRpm / 7000) * 3.4).toFixed(1))
+      : 0.0;
+
   const brakeDiscTempC = Number(
     (35 + brakingDecelerationFactor * (45 + Math.abs(wheelRpm) * 0.45)).toFixed(0)
   );
 
-  const powerTransferActive =
-    state.engineRunning &&
-    clutch.couplingFactor > 0.05 &&
-    gearSpec.ratio !== 0 &&
-    Math.abs(wheelRpm) > 0.5;
-
   const { leftWheelRad, rightWheelRad } = computeAckermannSteering(state.steeringAngleDeg);
 
-  // Suspension displacement (meters) for 4 corners [FL, FR, RL, RR]
   const manualOffsetM = (state.suspensionCompressionManual / 1000) * 0.65;
   const bumpAmpM = (state.suspensionBumpIntensity / 100) * 0.045;
   const waveFreq = 3.5 + Math.min(8, vehicleSpeedKmh * 0.06);
@@ -373,6 +492,7 @@ export function computeMechanicalTelemetry(
 
   return {
     effectiveEngineRpm,
+    electricMotorRpm,
     engineTempC,
     oilPressureBar,
     clutchCouplingFactor: clutch.couplingFactor,
@@ -391,6 +511,15 @@ export function computeMechanicalTelemetry(
     brakeDiscTempC,
     brakingDecelerationFactor,
     powerTransferActive,
+    thermalFlowActive,
+    electricFlowActive,
+    regenerativeFlowActive,
+    thermalContributionPercent: thermalShare,
+    electricContributionPercent: electricShare,
+    hybridOperatingStatusFr,
+    hybridOperatingStatusAr,
+    batteryStateStatusFr,
+    batteryDeltaRatePerSec,
     ackermannLeftWheelRad: leftWheelRad,
     ackermannRightWheelRad: rightWheelRad,
     suspensionDisplacementM: [fl, fr, rl, rr],

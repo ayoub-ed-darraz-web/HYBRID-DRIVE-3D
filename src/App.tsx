@@ -26,6 +26,11 @@ const DEFAULT_CAMERA: CameraTargetPreset = {
 export default function App() {
   const [simState, setSimState] = useState<SimulationControlsState>({
     engineRunning: true,
+    hybridMode: 'hybride',
+    accelerationPercent: 26,
+    batteryChargePercent: 78,
+    headlightsOn: true,
+    autoRotate360: false,
     targetRpm: 2400,
     clutchPedal: 0,
     brakePedal: 0,
@@ -34,11 +39,11 @@ export default function App() {
     suspensionBumpIntensity: 0,
     suspensionCompressionManual: 0,
     explodedViewFactor: 0,
-    xrayMode: false,
+    xrayMode: true,
     hideExteriorBody: false,
     isolatedComponentId: null,
-    selectedComponentId: 'engine_block',
-    activeSection: 'garage',
+    selectedComponentId: 'electric_motor',
+    activeSection: 'hybrid',
     powerFlowVisible: true,
     soundEnabled: false,
   });
@@ -49,10 +54,26 @@ export default function App() {
 
   const telemetry = useMemo(() => computeMechanicalTelemetry(simState, 0), [simState]);
 
+  // Conceptual dynamic HV battery charge/discharge simulation (bounded 15% - 95%)
+  useEffect(() => {
+    if (!simState.engineRunning || telemetry.batteryDeltaRatePerSec === 0) return;
+    const timer = window.setInterval(() => {
+      setSimState((prev) => {
+        const nextCharge = Math.max(
+          15,
+          Math.min(95, Number((prev.batteryChargePercent + telemetry.batteryDeltaRatePerSec).toFixed(2)))
+        );
+        if (nextCharge === prev.batteryChargePercent) return prev;
+        return { ...prev, batteryChargePercent: nextCharge };
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [simState.engineRunning, telemetry.batteryDeltaRatePerSec]);
+
   // Synchronize Web Audio API procedural engine synthesizer
   useEffect(() => {
     engineAudio.update(
-      simState.engineRunning,
+      simState.engineRunning && telemetry.effectiveEngineRpm > 0,
       telemetry.effectiveEngineRpm,
       simState.soundEnabled
     );
@@ -129,7 +150,7 @@ export default function App() {
           ...prev,
           activeSection: 'garage',
           hideExteriorBody: false,
-          xrayMode: true,
+          xrayMode: false,
           isolatedComponentId: null,
           explodedViewFactor: 0,
           selectedComponentId: compId,
@@ -138,6 +159,25 @@ export default function App() {
           handleApplyCameraPreset(comp.cameraPos, comp.cameraTarget);
         } else {
           handleApplyCameraPreset([3.4, 1.85, 3.3], [0.15, 0.45, 0]);
+        }
+      } else if (section === 'hybrid') {
+        const compId = optionalCompId || 'electric_motor';
+        const comp = VEHICLE_COMPONENTS.find((c) => c.id === compId);
+        setSimState((prev) => ({
+          ...prev,
+          activeSection: 'hybrid',
+          hideExteriorBody: false,
+          xrayMode: true,
+          powerFlowVisible: true,
+          isolatedComponentId: null,
+          explodedViewFactor: 0,
+          selectedComponentId: compId,
+          engineRunning: true,
+        }));
+        if (comp && optionalCompId) {
+          handleApplyCameraPreset(comp.cameraPos, comp.cameraTarget);
+        } else {
+          handleApplyCameraPreset([3.25, 1.75, 3.1], [0.15, 0.42, 0]);
         }
       } else if (section === 'engine') {
         const compId = optionalCompId || 'pistons';
@@ -150,6 +190,7 @@ export default function App() {
           explodedViewFactor: 0,
           selectedComponentId: compId,
           engineRunning: true,
+          hybridMode: 'hybride',
         }));
         handleApplyCameraPreset([2.05, 1.22, 1.38], [1.25, 0.58, 0]);
       } else if (section === 'transmission') {
@@ -210,6 +251,7 @@ export default function App() {
       ...prev,
       isolatedComponentId: null,
       explodedViewFactor: 0,
+      autoRotate360: false,
     }));
     handleApplyCameraPreset([3.4, 1.85, 3.3], [0.15, 0.45, 0]);
   }, [handleApplyCameraPreset]);
@@ -244,14 +286,15 @@ export default function App() {
           className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-400"
         >
           {[
+            { id: 'hybrid' as LabSectionId, label: 'Système Hybride' },
             { id: 'garage' as LabSectionId, label: 'Garage 3D' },
-            { id: 'engine' as LabSectionId, label: 'Labo Moteur' },
-            { id: 'transmission' as LabSectionId, label: 'Transmission' },
+            { id: 'engine' as LabSectionId, label: 'Moteur & Boîte' },
             { id: 'braking' as LabSectionId, label: 'Freinage & Châssis' },
             { id: 'learning' as LabSectionId, label: 'Centre d’Étude' },
           ].map((nav) => {
             const isActive =
               simState.activeSection === nav.id ||
+              (nav.id === 'engine' && simState.activeSection === 'transmission') ||
               (nav.id === 'braking' && simState.activeSection === 'suspension');
             return (
               <a
@@ -279,7 +322,7 @@ export default function App() {
             type="button"
             onClick={() =>
               handleSelectLabSection(
-                simState.activeSection === 'exploded' ? 'garage' : 'exploded'
+                simState.activeSection === 'exploded' ? 'hybrid' : 'exploded'
               )
             }
             className="px-4 py-2 text-xs font-semibold text-white bg-[#0EA5E9] hover:bg-sky-400 rounded-lg transition-colors whitespace-nowrap shrink-0"
@@ -302,7 +345,7 @@ export default function App() {
         {(simState.activeSection === 'home' || simState.activeSection === 'learning') && (
           <LearningAndHomeOverlay
             mode={simState.activeSection}
-            onCloseToGarage={() => handleSelectLabSection('garage')}
+            onCloseToGarage={() => handleSelectLabSection('hybrid')}
             onLaunchLab={(lab, compId) => handleSelectLabSection(lab, compId)}
           />
         )}

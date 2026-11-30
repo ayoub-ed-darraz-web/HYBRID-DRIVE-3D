@@ -25,6 +25,10 @@ export interface AnimatedVehicleRig {
   exhaustValves: THREE.Group[];
   timingPulleys: THREE.Mesh[];
 
+  // Hybrid Electric Motor & Battery animated nodes
+  electricRotorNode: THREE.Group;
+  batteryChargeBars: THREE.Mesh[];
+
   // Clutch animated nodes
   flywheelNode: THREE.Group;
   clutchDiscNode: THREE.Group;
@@ -52,18 +56,24 @@ export interface AnimatedVehicleRig {
   brakePadOuterNodes: THREE.Mesh[];
 
   // Suspension & Steering animated nodes
-  wheelCarrierGroups: THREE.Group[]; // 4 wheel hubs (vertical suspension travel)
-  frontSteeringPivots: THREE.Group[]; // FL, FR steering knuckles
-  wheelSpinGroups: THREE.Group[]; // 4 rotating wheels
+  wheelCarrierGroups: THREE.Group[];
+  frontSteeringPivots: THREE.Group[];
+  wheelSpinGroups: THREE.Group[];
   springMeshes: THREE.Mesh[];
   damperLowerCylinders: THREE.Mesh[];
   wishboneArms: THREE.Group[];
   steeringWheelNode: THREE.Group;
   steeringRackBar: THREE.Mesh;
 
-  // Power flow visualization nodes
+  // Dual-source Hybrid Energy-Flow Visualization & Component Activation Indicators
   powerFlowGroup: THREE.Group;
-  powerFlowNodes: THREE.Mesh[];
+  thermalFlowConduit: THREE.Mesh;
+  electricFlowConduit: THREE.Mesh;
+  thermalPulseNodes: THREE.Group[];
+  electricPulseNodes: THREE.Group[];
+  thermalActivationRing: THREE.Mesh;
+  electricActivationRing: THREE.Mesh;
+  batteryActivationRing: THREE.Mesh;
 }
 
 /**
@@ -162,13 +172,8 @@ function registerComponentGroup(
 }
 
 /**
- * Builds the complete, multi-part procedural 3D Automobile and all 34 interactive
- * exterior + internal mechanical assemblies.
- * Vehicle orientation:
- * +X = Front of vehicle (Engine / Front Bumper / Headlights)
- * -X = Rear of vehicle (Differential / Trunk / Exhaust Tailpipes)
- * +Y = Up (Roof / Camshafts)
- * +Z = Left side (Driver side) | -Z = Right side (Passenger side)
+ * Builds the complete, multi-part procedural 3D Hybrid Concept Automobile and all
+ * interactive exterior, hybrid electric, and internal combustion mechanical assemblies.
  */
 export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedVehicleRig {
   const rootGroup = new THREE.Group();
@@ -176,64 +181,181 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   const basePositions = new Map<string, THREE.Vector3>();
   const selectableMeshes: THREE.Mesh[] = [];
 
-  // Wheel coordinates [FL, FR, RL, RR]
   const wheelCoords: [number, number, number][] = [
-    [1.35, 0.34, 0.78], // Front Left
-    [1.35, 0.34, -0.78], // Front Right
-    [-1.35, 0.34, 0.78], // Rear Left
-    [-1.35, 0.34, -0.78], // Rear Right
+    [1.35, 0.34, 0.82], // Front Left
+    [1.35, 0.34, -0.82], // Front Right
+    [-1.35, 0.34, 0.82], // Rear Left
+    [-1.35, 0.34, -0.82], // Rear Right
   ];
 
   // ============================================================================
-  // 1. CHASSIS MONOCOQUE (Multi-part frame rails, subframes, crossmembers, floorpan)
+  // 1. CHASSIS MONOCOQUE (Hybrid Platform Frame, Subframes & Rocker Sills)
   // ============================================================================
   const chassisGroup = new THREE.Group();
-  const railGeo = new THREE.BoxGeometry(3.5, 0.08, 0.09);
+  const railGeo = new THREE.BoxGeometry(3.6, 0.075, 0.085);
   const leftRail = new THREE.Mesh(railGeo, mats.chassisSteel);
-  leftRail.position.set(0, 0.22, 0.52);
+  leftRail.position.set(0, 0.21, 0.54);
   const rightRail = new THREE.Mesh(railGeo, mats.chassisSteel);
-  rightRail.position.set(0, 0.22, -0.52);
+  rightRail.position.set(0, 0.21, -0.54);
   chassisGroup.add(leftRail, rightRail);
 
-  const crossGeo = new THREE.BoxGeometry(0.1, 0.07, 1.12);
-  [-1.4, -0.7, 0.0, 0.7, 1.4].forEach((xPos) => {
+  const crossGeo = new THREE.BoxGeometry(0.09, 0.065, 1.16);
+  [-1.45, -0.85, 0.15, 0.8, 1.45].forEach((xPos) => {
     const cross = new THREE.Mesh(crossGeo, mats.chassisSteel);
-    cross.position.set(xPos, 0.22, 0);
+    cross.position.set(xPos, 0.21, 0);
     chassisGroup.add(cross);
   });
 
-  // Front & Rear subframes + A/B/C structural pillars
-  const subframeGeo = new THREE.CylinderGeometry(0.42, 0.48, 0.06, 8);
+  const subframeGeo = new THREE.CylinderGeometry(0.44, 0.5, 0.055, 8);
   const frontSubframe = new THREE.Mesh(subframeGeo, mats.castAluminum);
-  frontSubframe.position.set(1.32, 0.2, 0);
+  frontSubframe.position.set(1.32, 0.19, 0);
   const rearSubframe = new THREE.Mesh(subframeGeo, mats.castAluminum);
-  rearSubframe.position.set(-1.35, 0.2, 0);
+  rearSubframe.position.set(-1.35, 0.19, 0);
   chassisGroup.add(frontSubframe, rearSubframe);
 
-  // Structural rocker sills
-  const sillGeo = new THREE.BoxGeometry(2.1, 0.11, 0.1);
+  const sillGeo = new THREE.BoxGeometry(2.15, 0.095, 0.09);
   const leftSill = new THREE.Mesh(sillGeo, mats.chassisSteel);
-  leftSill.position.set(-0.05, 0.24, 0.84);
+  leftSill.position.set(-0.04, 0.23, 0.86);
   const rightSill = new THREE.Mesh(sillGeo, mats.chassisSteel);
-  rightSill.position.set(-0.05, 0.24, -0.84);
+  rightSill.position.set(-0.04, 0.23, -0.86);
   chassisGroup.add(leftSill, rightSill);
 
   registerComponentGroup('chassis', chassisGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
 
   // ============================================================================
-  // 2. ENGINE ASSEMBLY (4-Cylinder DOHC 16-Valve Engine at X = +1.05 .. +1.55)
+  // 2. HYBRID POWERTRAIN ASSEMBLIES (Electric Motor, Hybrid Battery Pack, Power Control Unit)
+  // ============================================================================
+  const crankAxisY = 0.42;
+
+  // 2A. Electric Traction Motor-Generator Unit (MGU) integrated behind Gearbox (X = -0.18)
+  const electricMotorGroup = new THREE.Group();
+  const emStatorHousing = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.165, 0.165, 0.26, 28),
+    mats.hybridCyanAnodized
+  );
+  emStatorHousing.rotation.z = Math.PI / 2;
+  emStatorHousing.position.set(-0.18, crankAxisY, 0);
+
+  // Cooling fins around electric motor housing
+  for (let f = -4; f <= 4; f++) {
+    const fin = new THREE.Mesh(
+      new THREE.TorusGeometry(0.168, 0.007, 8, 28),
+      mats.machinedSteel
+    );
+    fin.rotation.y = Math.PI / 2;
+    fin.position.set(-0.18 + f * 0.024, crankAxisY, 0);
+    electricMotorGroup.add(fin);
+  }
+
+  // Visible internal copper stator coils & rotating rotor
+  const electricRotorNode = new THREE.Group();
+  electricRotorNode.position.set(-0.18, crankAxisY, 0);
+  const rotorCore = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11, 0.11, 0.29, 16),
+    mats.copperBrass
+  );
+  rotorCore.rotation.z = Math.PI / 2;
+  electricRotorNode.add(rotorCore);
+
+  // Three-phase High-Voltage Orange terminal box on top of Electric Motor
+  const emTerminal = new THREE.Mesh(
+    new THREE.BoxGeometry(0.1, 0.05, 0.11),
+    mats.hvCableOrange
+  );
+  emTerminal.position.set(-0.18, crankAxisY + 0.17, 0);
+
+  electricMotorGroup.add(emStatorHousing, electricRotorNode, emTerminal);
+  registerComponentGroup('electric_motor', electricMotorGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
+
+  // 2B. Rechargeable Hybrid Traction Battery Pack (Low floor chassis center X = -0.45, Y = 0.24)
+  const hybridBatteryGroup = new THREE.Group();
+  const batteryTray = new THREE.Mesh(
+    new THREE.BoxGeometry(0.88, 0.11, 0.96),
+    mats.castAluminum
+  );
+  batteryTray.position.set(-0.45, 0.22, 0);
+  hybridBatteryGroup.add(batteryTray);
+
+  // 6 Distinct Illuminated Hybrid Battery Cell Modules + High-Voltage Busbar
+  const batteryChargeBars: THREE.Mesh[] = [];
+  for (let m = 0; m < 6; m++) {
+    const mx = -0.78 + m * 0.132;
+    const cellMod = new THREE.Mesh(
+      new THREE.BoxGeometry(0.105, 0.08, 0.84),
+      mats.hybridBatteryCell
+    );
+    cellMod.position.set(mx, 0.26, 0);
+    batteryChargeBars.push(cellMod);
+    hybridBatteryGroup.add(cellMod);
+  }
+
+  const hvCenterBusbar = new THREE.Mesh(
+    new THREE.BoxGeometry(0.86, 0.025, 0.08),
+    mats.hvCableOrange
+  );
+  hvCenterBusbar.position.set(-0.45, 0.31, 0);
+
+  // High-Voltage Orange Power Conduits connecting Battery -> Electric Motor -> Front PCU
+  const hvCableLeftCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.45, 0.3, -0.35),
+    new THREE.Vector3(-0.18, 0.48, -0.25),
+    new THREE.Vector3(0.45, 0.45, -0.38),
+    new THREE.Vector3(1.08, 0.64, -0.46),
+  ]);
+  const hvCableMesh1 = new THREE.Mesh(
+    new THREE.TubeGeometry(hvCableLeftCurve, 28, 0.015, 8, false),
+    mats.hvCableOrange
+  );
+
+  const hvCableMotorCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(1.08, 0.64, -0.4),
+    new THREE.Vector3(0.4, 0.56, -0.2),
+    new THREE.Vector3(-0.18, crankAxisY + 0.17, 0),
+  ]);
+  const hvCableMesh2 = new THREE.Mesh(
+    new THREE.TubeGeometry(hvCableMotorCurve, 24, 0.014, 8, false),
+    mats.hvCableOrange
+  );
+
+  hybridBatteryGroup.add(hvCenterBusbar, hvCableMesh1, hvCableMesh2);
+  registerComponentGroup('hybrid_battery', hybridBatteryGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
+
+  // 2C. Intelligent Hybrid Power Control Unit (PCU / Inverter at X = +1.08, Y = 0.66, Z = -0.46)
+  const pcuGroup = new THREE.Group();
+  const pcuChassis = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 0.16, 0.24),
+    mats.castAluminum
+  );
+  pcuChassis.position.set(1.08, 0.66, -0.46);
+
+  const pcuTopCover = new THREE.Mesh(
+    new THREE.BoxGeometry(0.3, 0.03, 0.22),
+    mats.hybridCyanAnodized
+  );
+  pcuTopCover.position.set(1.08, 0.75, -0.46);
+
+  const pcuConnector = new THREE.Mesh(
+    new THREE.BoxGeometry(0.08, 0.06, 0.08),
+    mats.hvCableOrange
+  );
+  pcuConnector.position.set(0.92, 0.68, -0.46);
+
+  pcuGroup.add(pcuChassis, pcuTopCover, pcuConnector);
+  registerComponentGroup('power_control_unit', pcuGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
+
+  // ============================================================================
+  // 3. GASOLINE ENGINE ASSEMBLY (4-Cylinder DOHC 16-Valve Engine at X = +1.25)
   // ============================================================================
   const engineCenterX = 1.25;
-  const crankAxisY = 0.42;
   const cylSpacing = 0.145;
   const cylXPositions = [
-    engineCenterX + 1.5 * cylSpacing, // Cyl 1 (Front)
-    engineCenterX + 0.5 * cylSpacing, // Cyl 2
-    engineCenterX - 0.5 * cylSpacing, // Cyl 3
-    engineCenterX - 1.5 * cylSpacing, // Cyl 4 (Rear)
+    engineCenterX + 1.5 * cylSpacing,
+    engineCenterX + 0.5 * cylSpacing,
+    engineCenterX - 0.5 * cylSpacing,
+    engineCenterX - 1.5 * cylSpacing,
   ];
 
-  // 2A. Engine Block (Semi-transparent cut-away cylinder walls + crankcase + oil pan + cylinder head)
+  // 3A. Engine Block
   const engineBlockGroup = new THREE.Group();
   const lowerCrankcase = new THREE.Mesh(
     new THREE.BoxGeometry(0.68, 0.16, 0.34),
@@ -246,24 +368,31 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   );
   oilPan.position.set(engineCenterX, crankAxisY - 0.13, 0);
 
-  // Cylinder walls (open front-facing cutaway windows so pistons are clearly visible in action!)
   cylXPositions.forEach((cx) => {
-    const sleeveGeo = new THREE.CylinderGeometry(0.062, 0.062, 0.24, 24, 1, true, Math.PI * 0.25, Math.PI * 1.5);
+    const sleeveGeo = new THREE.CylinderGeometry(
+      0.062,
+      0.062,
+      0.20,
+      24,
+      1,
+      true,
+      Math.PI * 0.25,
+      Math.PI * 1.5
+    );
     const sleeve = new THREE.Mesh(sleeveGeo, mats.castAluminum);
-    sleeve.position.set(cx, crankAxisY + 0.17, 0);
+    sleeve.position.set(cx, crankAxisY + 0.145, 0);
     engineBlockGroup.add(sleeve);
   });
 
-  // Cylinder head deck & cooling fins
   const headDeck = new THREE.Mesh(
-    new THREE.BoxGeometry(0.68, 0.07, 0.32),
+    new THREE.BoxGeometry(0.68, 0.065, 0.32),
     mats.castAluminum
   );
-  headDeck.position.set(engineCenterX, crankAxisY + 0.32, 0);
+  headDeck.position.set(engineCenterX, crankAxisY + 0.25, 0);
   engineBlockGroup.add(lowerCrankcase, oilPan, headDeck);
   registerComponentGroup('engine_block', engineBlockGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 2B. Crankshaft (5 main journals + 8 sculpted counterweights + 4 offset crankpins)
+  // 3B. Crankshaft
   const crankshaftGroup = new THREE.Group();
   crankshaftGroup.position.set(engineCenterX, crankAxisY, 0);
   const crankOuterWrapper = new THREE.Group();
@@ -278,10 +407,8 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
 
   const crankRadius = 0.045;
   const rodLength = 0.145;
-  // Flat-plane 4-cylinder crankpin angles: Cyl 1 (0), Cyl 2 (PI), Cyl 3 (PI), Cyl 4 (0)
   const pinAngles = [0, Math.PI, Math.PI, 0];
 
-  // Counterweight web shape
   const webShape = new THREE.Shape();
   webShape.absarc(0, -0.015, 0.052, Math.PI * 0.85, Math.PI * 2.15, false);
   webShape.lineTo(0.024, 0.055);
@@ -302,7 +429,6 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
     const pinY = Math.cos(angle) * crankRadius;
     const pinZ = Math.sin(angle) * crankRadius;
 
-    // Crankpin journal
     const pin = new THREE.Mesh(
       new THREE.CylinderGeometry(0.018, 0.018, 0.055, 16),
       mats.polishedChrome
@@ -311,7 +437,6 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
     pin.position.set(localX, pinY, pinZ);
     crankshaftGroup.add(pin);
 
-    // Pair of counterweight webs flanking each crankpin
     [-0.036, 0.036].forEach((dx) => {
       const web = new THREE.Mesh(webGeo, mats.forgedSteelDark);
       web.position.set(localX + dx, 0, 0);
@@ -322,12 +447,11 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
 
   registerComponentGroup('crankshaft', crankOuterWrapper, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 2C. Pistons & Combustion Spark Glows
+  // 3C. Pistons & Combustion Spark Glows
   const pistonsGroup = new THREE.Group();
   const pistonNodes: THREE.Group[] = [];
   const combustionGlows: THREE.Mesh[] = [];
 
-  // Lathe profile for piston crown + ring grooves + skirt
   const pistonPoints = [
     new THREE.Vector2(0, 0.042),
     new THREE.Vector2(0.054, 0.042),
@@ -356,13 +480,15 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
     const wristPin = new THREE.Mesh(wristPinGeo, mats.forgedSteelDark);
     pNode.add(crown, wristPin);
 
-    // Combustion flame indicator above piston crown
     const glowMat = new THREE.MeshBasicMaterial({
       color: 0xf97316,
       transparent: true,
       opacity: 0,
     });
-    const glowMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.052, 0.035, 16), glowMat);
+    const glowMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.05, 0.052, 0.035, 16),
+      glowMat
+    );
     glowMesh.position.set(0, 0.056, 0);
     pNode.add(glowMesh);
     combustionGlows.push(glowMesh);
@@ -373,11 +499,10 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
 
   registerComponentGroup('pistons', pistonsGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 2D. Connecting Rods (Bielles)
+  // 3D. Connecting Rods
   const rodsGroup = new THREE.Group();
   const rodNodes: THREE.Group[] = [];
   const rodShaftGeo = new THREE.BoxGeometry(0.022, rodLength, 0.016);
-  // Shift rod geometry so origin (0,0,0) is at the wrist-pin (piston) top end, extending downward -rodLength
   rodShaftGeo.translate(0, -rodLength / 2, 0);
   const bigEndGeo = new THREE.CylinderGeometry(0.028, 0.028, 0.032, 16);
   bigEndGeo.rotateZ(Math.PI / 2);
@@ -397,11 +522,11 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
 
   registerComponentGroup('connecting_rods', rodsGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 2E. Dual Overhead Camshafts (DOHC)
+  // 3E. Dual Overhead Camshafts (DOHC)
   const camshaftsWrapper = new THREE.Group();
   const intakeCamGroup = new THREE.Group();
   const exhaustCamGroup = new THREE.Group();
-  const camY = crankAxisY + 0.42;
+  const camY = crankAxisY + 0.30;
   intakeCamGroup.position.set(engineCenterX, camY, 0.085);
   exhaustCamGroup.position.set(engineCenterX, camY, -0.085);
 
@@ -410,11 +535,15 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   intakeCamGroup.add(new THREE.Mesh(camRodGeo, mats.machinedSteel));
   exhaustCamGroup.add(new THREE.Mesh(camRodGeo, mats.machinedSteel));
 
-  // Cam lobe egg profile
   const lobeShape = new THREE.Shape();
   lobeShape.absarc(0, 0, 0.02, 0, Math.PI, false);
   lobeShape.quadraticCurveTo(0, -0.042, 0.02, 0);
-  const lobeGeo = new THREE.ExtrudeGeometry(lobeShape, { depth: 0.014, bevelEnabled: true, bevelSize: 0.002, bevelThickness: 0.002 });
+  const lobeGeo = new THREE.ExtrudeGeometry(lobeShape, {
+    depth: 0.014,
+    bevelEnabled: true,
+    bevelSize: 0.002,
+    bevelThickness: 0.002,
+  });
   lobeGeo.center();
   lobeGeo.rotateY(Math.PI / 2);
 
@@ -437,7 +566,7 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   camshaftsWrapper.add(intakeCamGroup, exhaustCamGroup);
   registerComponentGroup('camshaft', camshaftsWrapper, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 2F. 16 Poppet Valves + Valve Return Springs (8 Intake + 8 Exhaust)
+  // 3F. 16 Poppet Valves + Springs
   const valvesWrapper = new THREE.Group();
   const intakeValves: THREE.Group[] = [];
   const exhaustValves: THREE.Group[] = [];
@@ -448,9 +577,8 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   const valveSpringGeo = createHelicalSpringGeometry(0.011, 0.0022, 0.045, 4);
 
   cylXPositions.forEach((cx) => {
-    // Intake valve assembly
     const iValve = new THREE.Group();
-    iValve.position.set(cx, crankAxisY + 0.34, 0.075);
+    iValve.position.set(cx, crankAxisY + 0.27, 0.075);
     iValve.rotation.x = -0.18;
     const iStem = new THREE.Mesh(valveStemGeo, mats.polishedChrome);
     const iHead = new THREE.Mesh(valveHeadGeo, mats.polishedChrome);
@@ -461,9 +589,8 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
     intakeValves.push(iValve);
     valvesWrapper.add(iValve);
 
-    // Exhaust valve assembly
     const eValve = new THREE.Group();
-    eValve.position.set(cx, crankAxisY + 0.34, -0.075);
+    eValve.position.set(cx, crankAxisY + 0.27, -0.075);
     eValve.rotation.x = 0.18;
     const eStem = new THREE.Mesh(valveStemGeo, mats.copperBrass);
     const eHead = new THREE.Mesh(valveHeadGeo, mats.copperBrass);
@@ -477,17 +604,17 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
 
   registerComponentGroup('valves', valvesWrapper, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 2G. Timing Belt / Chain & Sprockets at Front of Engine (X = engineCenterX + 0.38)
+  // 3G. Timing Belt / Chain & Sprockets
   const timingGroup = new THREE.Group();
   const timingX = engineCenterX + 0.38;
   const timingPulleys: THREE.Mesh[] = [];
 
-  const crankSprocketGeo = createGearGeometry(0.055, 0.018, 16, 0.022);
+  const crankSprocketGeo = createGearGeometry(0.052, 0.018, 16, 0.022);
   crankSprocketGeo.rotateY(Math.PI / 2);
   const crankSprocket = new THREE.Mesh(crankSprocketGeo, mats.machinedSteel);
   crankSprocket.position.set(timingX, crankAxisY, 0);
 
-  const camSprocketGeo = createGearGeometry(0.075, 0.02, 24, 0.022);
+  const camSprocketGeo = createGearGeometry(0.056, 0.018, 22, 0.022);
   camSprocketGeo.rotateY(Math.PI / 2);
   const intakeSprocket = new THREE.Mesh(camSprocketGeo, mats.machinedSteel);
   intakeSprocket.position.set(timingX, camY, 0.085);
@@ -497,14 +624,13 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   timingPulleys.push(crankSprocket, intakeSprocket, exhaustSprocket);
   timingGroup.add(crankSprocket, intakeSprocket, exhaustSprocket);
 
-  // Belt loop path connecting crank sprocket and dual cam sprockets
   const beltCurve = new THREE.CatmullRomCurve3(
     [
-      new THREE.Vector3(timingX, crankAxisY - 0.055, 0),
-      new THREE.Vector3(timingX, crankAxisY + 0.18, 0.11),
-      new THREE.Vector3(timingX, camY + 0.075, 0.085),
-      new THREE.Vector3(timingX, camY + 0.075, -0.085),
-      new THREE.Vector3(timingX, crankAxisY + 0.18, -0.11),
+      new THREE.Vector3(timingX, crankAxisY - 0.052, 0),
+      new THREE.Vector3(timingX, crankAxisY + 0.14, 0.105),
+      new THREE.Vector3(timingX, camY + 0.056, 0.085),
+      new THREE.Vector3(timingX, camY + 0.056, -0.085),
+      new THREE.Vector3(timingX, crankAxisY + 0.14, -0.105),
     ],
     true
   );
@@ -517,9 +643,8 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   registerComponentGroup('timing_belt', timingGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
 
   // ============================================================================
-  // 3. CLUTCH SYSTEM — EMBRAYAGE (X = +0.86 down to +0.58)
+  // 4. CLUTCH SYSTEM — EMBRAYAGE
   // ============================================================================
-  // 3A. Flywheel (Volant moteur)
   const flywheelWrapper = new THREE.Group();
   const flywheelNode = new THREE.Group();
   flywheelNode.position.set(0.84, crankAxisY, 0);
@@ -535,7 +660,6 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   flywheelWrapper.add(flywheelNode);
   registerComponentGroup('flywheel', flywheelWrapper, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 3B. Clutch Disc (Disque d'embrayage avec ressorts amortisseurs)
   const clutchDiscWrapper = new THREE.Group();
   const clutchDiscNode = new THREE.Group();
   clutchDiscNode.position.set(0.77, crankAxisY, 0);
@@ -550,7 +674,6 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   );
   cdHub.rotation.z = Math.PI / 2;
   clutchDiscNode.add(cdLining, cdHub);
-  // 6 damper torsion springs around hub
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
     const damper = new THREE.Mesh(
@@ -564,7 +687,6 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   clutchDiscWrapper.add(clutchDiscNode);
   registerComponentGroup('clutch_disc', clutchDiscWrapper, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 3C. Pressure Plate (Plateau de pression)
   const pressurePlateWrapper = new THREE.Group();
   const pressurePlateNode = new THREE.Group();
   pressurePlateNode.position.set(0.71, crankAxisY, 0);
@@ -582,7 +704,6 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   pressurePlateWrapper.add(pressurePlateNode);
   registerComponentGroup('pressure_plate', pressurePlateWrapper, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 3D. Diaphragm Spring (Ressort à diaphragme à 16 doigts radiaux)
   const diaphragmWrapper = new THREE.Group();
   const diaphragmSpringNode = new THREE.Group();
   diaphragmSpringNode.position.set(0.66, crankAxisY, 0);
@@ -604,7 +725,6 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   diaphragmWrapper.add(diaphragmSpringNode);
   registerComponentGroup('diaphragm_spring', diaphragmWrapper, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 3E. Release Bearing (Butée d'embrayage)
   const releaseBearingWrapper = new THREE.Group();
   const releaseBearingNode = new THREE.Group();
   releaseBearingNode.position.set(0.6, crankAxisY, 0);
@@ -622,7 +742,6 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   releaseBearingWrapper.add(releaseBearingNode);
   registerComponentGroup('release_bearing', releaseBearingWrapper, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 3F. Clutch Pedal (Pédale d'embrayage au poste de conduite)
   const clutchPedalWrapper = new THREE.Group();
   const clutchPedalArm = new THREE.Group();
   clutchPedalArm.position.set(0.72, 0.68, 0.42);
@@ -641,16 +760,15 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   registerComponentGroup('clutch_pedal', clutchPedalWrapper, componentGroups, basePositions, selectableMeshes, rootGroup);
 
   // ============================================================================
-  // 4. MANUAL TRANSMISSION — BOÎTE DE VITESSES (6 Speeds + Reverse, X = +0.52 .. -0.08)
+  // 5. MANUAL TRANSMISSION — BOÎTE DE VITESSES (6 Speeds + Reverse)
   // ============================================================================
   const gearboxGroup = new THREE.Group();
-  // Cut-away semi-transparent aluminum housing + gear selector tower
   const gbShellBottom = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.18, 0.15, 0.62, 16, 1, false, Math.PI * 0.2, Math.PI * 1.6),
+    new THREE.CylinderGeometry(0.18, 0.15, 0.56, 16, 1, false, Math.PI * 0.2, Math.PI * 1.6),
     mats.castAluminum
   );
   gbShellBottom.rotation.z = Math.PI / 2;
-  gbShellBottom.position.set(0.22, crankAxisY - 0.05, 0);
+  gbShellBottom.position.set(0.24, crankAxisY - 0.05, 0);
 
   const gearLeverNode = new THREE.Group();
   gearLeverNode.position.set(0.08, crankAxisY + 0.22, 0);
@@ -668,7 +786,6 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   gearboxGroup.add(gbShellBottom, gearLeverNode);
   registerComponentGroup('manual_gearbox', gearboxGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 4B. Gear Shafts (Input Shaft, Countershaft / Layshaft, Output Shaft, 7 Helical Gear Pairs & Synchronizers)
   const gearShaftsWrapper = new THREE.Group();
   const inputShaftNode = new THREE.Group();
   const outputShaftNode = new THREE.Group();
@@ -676,36 +793,33 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   const synchronizerSleeves: THREE.Mesh[] = [];
 
   inputShaftNode.position.set(0.46, crankAxisY, 0);
-  outputShaftNode.position.set(0.16, crankAxisY, 0);
-  layshaftNode.position.set(0.22, crankAxisY - 0.11, 0);
+  outputShaftNode.position.set(0.18, crankAxisY, 0);
+  layshaftNode.position.set(0.24, crankAxisY - 0.11, 0);
 
-  // Shaft bars
   const inBar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.22, 14), mats.polishedChrome);
   inBar.rotation.z = Math.PI / 2;
   inputShaftNode.add(inBar);
 
-  const outBar = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.48, 14), mats.machinedSteel);
+  const outBar = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.46, 14), mats.machinedSteel);
   outBar.rotation.z = Math.PI / 2;
   outputShaftNode.add(outBar);
 
-  const layBar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.56, 14), mats.forgedSteelDark);
+  const layBar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.52, 14), mats.forgedSteelDark);
   layBar.rotation.z = Math.PI / 2;
   layshaftNode.add(layBar);
 
-  // Input constant-mesh gear pair
   const inDriveGearGeo = createGearGeometry(0.055, 0.018, 16, 0.022);
   inDriveGearGeo.rotateY(Math.PI / 2);
   const inDriveGear = new THREE.Mesh(inDriveGearGeo, mats.polishedChrome);
   inDriveGear.position.set(-0.04, 0, 0);
   inputShaftNode.add(inDriveGear);
 
-  // 6 Forward speeds + 1 Reverse gear pairs along output shaft & layshaft
   const gearRadiiOutput = [0.072, 0.064, 0.056, 0.048, 0.042, 0.036, 0.068];
   const gearRadiiLay = [0.036, 0.044, 0.052, 0.06, 0.066, 0.072, 0.034];
-  const gearXOffsets = [0.18, 0.11, 0.03, -0.04, -0.12, -0.19, -0.24];
+  const gearXOffsets = [0.16, 0.1, 0.03, -0.04, -0.11, -0.17, -0.22];
 
   gearXOffsets.forEach((gx, idx) => {
-    const outGearGeo = createGearGeometry(gearRadiiOutput[idx], 0.02, 14 + idx * 2, 0.02);
+    const outGearGeo = createGearGeometry(gearRadiiOutput[idx], 0.02, 14 + idx * 2, 0.018);
     outGearGeo.rotateY(Math.PI / 2);
     const outGear = new THREE.Mesh(
       outGearGeo,
@@ -714,17 +828,16 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
     outGear.position.set(gx, 0, 0);
     outputShaftNode.add(outGear);
 
-    const layGearGeo = createGearGeometry(gearRadiiLay[idx], 0.018, 14 + (6 - idx) * 2, 0.02);
+    const layGearGeo = createGearGeometry(gearRadiiLay[idx], 0.018, 14 + (6 - idx) * 2, 0.018);
     layGearGeo.rotateY(Math.PI / 2);
     const layGear = new THREE.Mesh(layGearGeo, mats.forgedSteelDark);
     layGear.position.set(gx, 0, 0);
     layshaftNode.add(layGear);
   });
 
-  // 3 Brass Synchronizer Sliding Sleeves on Output Shaft
-  [0.145, -0.005, -0.155].forEach((sx) => {
+  [0.13, -0.005, -0.14].forEach((sx) => {
     const syncMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.034, 0.034, 0.028, 18),
+      new THREE.CylinderGeometry(0.034, 0.034, 0.026, 18),
       mats.copperBrass
     );
     syncMesh.rotation.z = Math.PI / 2;
@@ -738,29 +851,26 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   registerComponentGroup('gear_shafts', gearShaftsWrapper, componentGroups, basePositions, selectableMeshes, rootGroup);
 
   // ============================================================================
-  // 5. VEHICLE DRIVETRAIN (Driveshaft + Differential + Axles)
+  // 6. VEHICLE DRIVETRAIN (Driveshaft + Differential + Axles)
   // ============================================================================
-  // 5A. Longitudinal Driveshaft (Arbre de transmission X = -0.1 .. -1.25)
   const driveshaftWrapper = new THREE.Group();
   const driveshaftNode = new THREE.Group();
-  driveshaftNode.position.set(-0.68, 0.36, 0);
+  driveshaftNode.position.set(-0.78, 0.36, 0);
   const dsTube = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.026, 0.026, 1.18, 16),
+    new THREE.CylinderGeometry(0.026, 0.026, 0.96, 16),
     mats.machinedSteel
   );
   dsTube.rotation.z = Math.PI / 2;
-  // Universal joints (Cardans) at both ends
   const uJointGeo = new THREE.TorusGeometry(0.036, 0.009, 10, 16);
   const uFront = new THREE.Mesh(uJointGeo, mats.copperBrass);
-  uFront.position.set(0.56, 0, 0);
+  uFront.position.set(0.46, 0, 0);
   const uRear = new THREE.Mesh(uJointGeo, mats.copperBrass);
-  uRear.position.set(-0.56, 0, 0);
+  uRear.position.set(-0.46, 0, 0);
   uRear.rotation.x = Math.PI / 2;
   driveshaftNode.add(dsTube, uFront, uRear);
   driveshaftWrapper.add(driveshaftNode);
   registerComponentGroup('driveshaft', driveshaftWrapper, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 5B. Differential & Rear Half-Axles (Différentiel & Pont à X = -1.35)
   const diffWrapper = new THREE.Group();
   const diffHousing = new THREE.Mesh(
     new THREE.SphereGeometry(0.13, 20, 16),
@@ -775,11 +885,11 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   diffCrownNode.add(crownGear);
 
   const axleNodes: THREE.Group[] = [];
-  [-0.39, 0.39].forEach((zMid) => {
+  [-0.41, 0.41].forEach((zMid) => {
     const axle = new THREE.Group();
     axle.position.set(-1.35, 0.34, zMid);
     const axleRod = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.018, 0.018, 0.68, 12),
+      new THREE.CylinderGeometry(0.018, 0.018, 0.72, 12),
       mats.forgedSteelDark
     );
     axleRod.rotation.x = Math.PI / 2;
@@ -792,9 +902,8 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   registerComponentGroup('differential', diffWrapper, componentGroups, basePositions, selectableMeshes, rootGroup);
 
   // ============================================================================
-  // 6. BRAKING SYSTEM — FREINAGE (Pedal, Master Cylinder, Hydraulic Circuit, 4 Discs, Pads, Calipers)
+  // 7. BRAKING SYSTEM — FREINAGE HYDRAULIQUE & RÉGÉNÉRATIF
   // ============================================================================
-  // 6A. Brake Pedal, Master Cylinder & Hydraulic Circuit
   const brakeMasterGroup = new THREE.Group();
   const brakePedalArm = new THREE.Group();
   brakePedalArm.position.set(0.72, 0.68, 0.26);
@@ -804,7 +913,6 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   bpPad.position.set(-0.02, -0.2, 0);
   brakePedalArm.add(bpArm, bpPad);
 
-  // Vacuum Booster + Tandem Master Cylinder + Fluid Reservoir
   const booster = new THREE.Mesh(
     new THREE.CylinderGeometry(0.095, 0.095, 0.06, 20),
     mats.carBodyTrim
@@ -825,7 +933,6 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   );
   reservoir.position.set(0.94, 0.72, 0.32);
 
-  // Hydraulic fluid pipes branching to all 4 wheels
   wheelCoords.forEach(([wx, wy, wz]) => {
     const pipeCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0.94, 0.64, 0.32),
@@ -850,7 +957,6 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
     rootGroup
   );
 
-  // 6B, 6C, 6D. Brake Discs, Brake Pads, Brake Calipers across all 4 corners
   const brakeDiscsGroup = new THREE.Group();
   const brakePadsGroup = new THREE.Group();
   const brakeCalipersGroup = new THREE.Group();
@@ -864,7 +970,6 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   const discHatGeo = new THREE.CylinderGeometry(0.075, 0.085, 0.036, 20);
   discHatGeo.rotateX(Math.PI / 2);
 
-  // Curved arc brake pad geometry
   const padShape = new THREE.Shape();
   padShape.absarc(0, 0, 0.158, 0.35, 1.35, false);
   padShape.absarc(0, 0, 0.095, 1.35, 0.35, true);
@@ -877,7 +982,6 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   });
   padGeo.center();
 
-  // Monobloc 4-piston caliper shape
   const calShape = new THREE.Shape();
   calShape.absarc(0, 0, 0.178, 0.25, 1.45, false);
   calShape.absarc(0, 0, 0.105, 1.45, 0.25, true);
@@ -894,7 +998,6 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
     const signZ = wz > 0 ? 1 : -1;
     const brakeZ = wz - signZ * 0.06;
 
-    // Ventilated Brake Disc
     const dNode = new THREE.Group();
     dNode.position.set(wx, wy, brakeZ);
     const rotorMesh = new THREE.Mesh(discRotorGeo, mats.brakeDiscIron);
@@ -903,8 +1006,7 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
     brakeDiscNodes.push(dNode);
     brakeDiscsGroup.add(dNode);
 
-    // Inner & Outer Brake Pads (clamp along Z axis toward brakeZ when brake pedal pressed)
-    const innerPad = new THREE.Mesh(padGeo, mats. copperBrass);
+    const innerPad = new THREE.Mesh(padGeo, mats.copperBrass);
     innerPad.position.set(wx, wy, brakeZ - 0.025);
     innerPad.userData.baseZ = brakeZ - 0.025;
     innerPad.userData.targetZ = brakeZ - 0.014;
@@ -918,7 +1020,6 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
     brakePadOuterNodes.push(outerPad);
     brakePadsGroup.add(innerPad, outerPad);
 
-    // Red 4-Piston Fixed Brake Caliper
     const calMesh = new THREE.Mesh(calGeo, mats.caliperRed);
     calMesh.position.set(wx, wy, brakeZ);
     brakeCalipersGroup.add(calMesh);
@@ -929,7 +1030,7 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   registerComponentGroup('brake_calipers', brakeCalipersGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
 
   // ============================================================================
-  // 7. SUSPENSION & STEERING (Springs, Shock Absorbers, Control Arms, Steering Wheel/Column/Rack/Tie Rods)
+  // 8. SUSPENSION & STEERING
   // ============================================================================
   const springsGroup = new THREE.Group();
   const shocksGroup = new THREE.Group();
@@ -948,13 +1049,11 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
     const strutZ = wz - signZ * 0.18;
     const strutY = wy + 0.22;
 
-    // Helical Coil Spring
     const spMesh = new THREE.Mesh(coilGeo, mats.springBlue);
     spMesh.position.set(wx, strutY, strutZ);
     springMeshes.push(spMesh);
     springsGroup.add(spMesh);
 
-    // Telescopic Shock Absorber (Chrome top rod + dark body lower cylinder)
     const upperRod = new THREE.Mesh(pistonRodGeo, mats.polishedChrome);
     upperRod.position.set(wx, strutY + 0.06, strutZ);
     const lowerCyl = new THREE.Mesh(damperTubeGeo, mats.forgedSteelDark);
@@ -963,15 +1062,14 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
     damperLowerCylinders.push(lowerCyl);
     shocksGroup.add(upperRod, lowerCyl);
 
-    // Double-Wishbone Lower & Upper Control Arms
     const armPivot = new THREE.Group();
     const innerZ = signZ * 0.42;
     armPivot.position.set(wx, wy - 0.05, innerZ);
     const armBar = new THREE.Mesh(
-      new THREE.BoxGeometry(0.14, 0.022, 0.34),
+      new THREE.BoxGeometry(0.14, 0.022, 0.36),
       mats.castAluminum
     );
-    armBar.position.set(0, 0, signZ * 0.16);
+    armBar.position.set(0, 0, signZ * 0.17);
     armPivot.add(armBar);
     armPivot.userData.signZ = signZ;
     wishboneArms.push(armPivot);
@@ -982,14 +1080,13 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   registerComponentGroup('shock_absorbers', shocksGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
   registerComponentGroup('suspension_arms', armsGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 7D. Steering System (Volant, Colonne, Crémaillère & Biellettes)
   const steeringGroup = new THREE.Group();
   const steeringWheelNode = new THREE.Group();
-  steeringWheelNode.position.set(0.45, 0.96, 0.38);
-  steeringWheelNode.rotation.z = -0.42;
+  steeringWheelNode.position.set(0.45, 0.94, 0.38);
+  steeringWheelNode.rotation.z = -0.38;
 
   const swRim = new THREE.Mesh(
-    new THREE.TorusGeometry(0.16, 0.018, 12, 28),
+    new THREE.TorusGeometry(0.155, 0.018, 12, 28),
     mats.carBodyTrim
   );
   swRim.rotation.y = Math.PI / 2;
@@ -998,28 +1095,26 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
     mats.castAluminum
   );
   swHub.rotation.z = Math.PI / 2;
-  // 3 Steering wheel spokes + top center blue marker
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + Math.PI / 2;
     const spoke = new THREE.Mesh(
-      new THREE.BoxGeometry(0.014, 0.14, 0.022),
+      new THREE.BoxGeometry(0.014, 0.135, 0.022),
       mats.machinedSteel
     );
-    spoke.position.set(0, Math.cos(a) * 0.075, Math.sin(a) * 0.075);
+    spoke.position.set(0, Math.cos(a) * 0.072, Math.sin(a) * 0.072);
     spoke.rotation.x = -a;
     steeringWheelNode.add(spoke);
   }
   const topMarker = new THREE.Mesh(
-    new THREE.TorusGeometry(0.16, 0.021, 10, 12, 0.25),
-    mats.springBlue
+    new THREE.TorusGeometry(0.155, 0.021, 10, 12, 0.25),
+    mats.hybridCyanAnodized
   );
   topMarker.rotation.y = Math.PI / 2;
   topMarker.rotation.z = Math.PI * 0.46;
   steeringWheelNode.add(swRim, swHub, topMarker);
 
-  // Steering Column shaft down to Rack
   const columnCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.45, 0.96, 0.38),
+    new THREE.Vector3(0.45, 0.94, 0.38),
     new THREE.Vector3(0.88, 0.62, 0.35),
     new THREE.Vector3(1.18, 0.34, 0.18),
   ]);
@@ -1028,16 +1123,15 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
     mats.machinedSteel
   );
 
-  // Rack & Tie Rods (Crémaillère & Biellettes)
   const steeringRackBar = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.018, 0.018, 1.38, 14),
+    new THREE.CylinderGeometry(0.018, 0.018, 1.44, 14),
     mats.polishedChrome
   );
   steeringRackBar.rotation.x = Math.PI / 2;
   steeringRackBar.position.set(1.18, 0.34, 0);
 
   const rackHousing = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.028, 0.028, 0.78, 14),
+    new THREE.CylinderGeometry(0.028, 0.028, 0.82, 14),
     mats.castAluminum
   );
   rackHousing.rotation.x = Math.PI / 2;
@@ -1047,18 +1141,20 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   registerComponentGroup('steering_system', steeringGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
 
   // ============================================================================
-  // 8. WHEELS & TIRES (4 Multi-spoke 18" Alloy Wheels + Radial Treaded Tires)
+  // 9. UPGRADED WHEELS, TWIN-5-SPOKE CONCAVE RIMS & RADIAL TIRES
   // ============================================================================
   const wheelsGroup = new THREE.Group();
   const wheelCarrierGroups: THREE.Group[] = [];
   const frontSteeringPivots: THREE.Group[] = [];
   const wheelSpinGroups: THREE.Group[] = [];
 
-  const tireGeo = new THREE.TorusGeometry(0.245, 0.095, 18, 36);
-  const rimBarrelGeo = new THREE.CylinderGeometry(0.21, 0.21, 0.18, 24, 1, true);
+  const tireGeo = new THREE.TorusGeometry(0.245, 0.095, 22, 42);
+  const rimOuterLipGeo = new THREE.TorusGeometry(0.212, 0.012, 12, 32);
+  const rimBarrelGeo = new THREE.CylinderGeometry(0.208, 0.208, 0.19, 28, 1, true);
   rimBarrelGeo.rotateX(Math.PI / 2);
-  const centerCapGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.19, 16);
-  centerCapGeo.rotateX(Math.PI / 2);
+  const centerHubGeo = new THREE.CylinderGeometry(0.052, 0.058, 0.195, 20);
+  centerHubGeo.rotateX(Math.PI / 2);
+  const hybridCenterRingGeo = new THREE.TorusGeometry(0.038, 0.006, 10, 20);
 
   wheelCoords.forEach(([wx, wy, wz], idx) => {
     const carrier = new THREE.Group();
@@ -1067,26 +1163,35 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
 
     const steerPivot = new THREE.Group();
     const spinNode = new THREE.Group();
+    const outerFaceZ = wz > 0 ? 0.072 : -0.072;
 
     const tireMesh = new THREE.Mesh(tireGeo, mats.tireRubber);
-    const rimBarrel = new THREE.Mesh(rimBarrelGeo, mats.machinedSteel);
-    const centerCap = new THREE.Mesh(centerCapGeo, mats.caliperRed);
-    spinNode.add(tireMesh, rimBarrel, centerCap);
+    const rimBarrel = new THREE.Mesh(rimBarrelGeo, mats.forgedSteelDark);
+    const outerLip = new THREE.Mesh(rimOuterLipGeo, mats.polishedChrome);
+    outerLip.position.z = outerFaceZ;
+    const centerCap = new THREE.Mesh(centerHubGeo, mats.machinedSteel);
+    const hybridRing = new THREE.Mesh(hybridCenterRingGeo, mats.hybridCyanAnodized);
+    hybridRing.position.z = wz > 0 ? 0.098 : -0.098;
 
-    // 10 twin-spokes
-    for (let s = 0; s < 10; s++) {
-      const a = (s / 10) * Math.PI * 2;
-      const spoke = new THREE.Mesh(
-        new THREE.BoxGeometry(0.022, 0.17, 0.022),
-        mats.polishedChrome
-      );
-      spoke.position.set(
-        Math.cos(a) * 0.11,
-        Math.sin(a) * 0.11,
-        wz > 0 ? 0.06 : -0.06
-      );
-      spoke.rotation.z = a + Math.PI / 2;
-      spinNode.add(spoke);
+    spinNode.add(tireMesh, rimBarrel, outerLip, centerCap, hybridRing);
+
+    // 5 Twin-Spoke Sculpted Alloy Wheel Design (10 angled blades)
+    for (let s = 0; s < 5; s++) {
+      const baseAngle = (s / 5) * Math.PI * 2;
+      [-0.13, 0.13].forEach((offsetAngle) => {
+        const a = baseAngle + offsetAngle;
+        const spoke = new THREE.Mesh(
+          new THREE.BoxGeometry(0.018, 0.165, 0.024),
+          mats.polishedChrome
+        );
+        spoke.position.set(
+          Math.cos(a) * 0.118,
+          Math.sin(a) * 0.118,
+          outerFaceZ * 0.88
+        );
+        spoke.rotation.z = baseAngle + Math.PI / 2;
+        spinNode.add(spoke);
+      });
     }
 
     steerPivot.add(spinNode);
@@ -1102,99 +1207,95 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   registerComponentGroup('wheels_tires', wheelsGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
 
   // ============================================================================
-  // 9. AUXILIARY SYSTEMS (Cooling Radiator, 12V Battery, Fuel Tank, 4-into-1 Exhaust System)
+  // 10. AUXILIARY SYSTEMS (Radiator, Auxiliary Battery, Gasoline Fuel Tank, Exhaust)
   // ============================================================================
-  // 9A. Cooling Radiator & Shroud Fan (X = +1.82)
   const radiatorGroup = new THREE.Group();
   const radCore = new THREE.Mesh(
-    new THREE.BoxGeometry(0.075, 0.44, 0.78),
+    new THREE.BoxGeometry(0.075, 0.42, 0.82),
     mats.radiatorCore
   );
-  radCore.position.set(1.82, 0.5, 0);
+  radCore.position.set(1.84, 0.48, 0);
   const radTopTank = new THREE.Mesh(
-    new THREE.BoxGeometry(0.09, 0.045, 0.82),
+    new THREE.BoxGeometry(0.09, 0.045, 0.86),
     mats.carBodyTrim
   );
-  radTopTank.position.set(1.82, 0.73, 0);
+  radTopTank.position.set(1.84, 0.7, 0);
   const fanRing = new THREE.Mesh(
-    new THREE.TorusGeometry(0.17, 0.015, 10, 24),
+    new THREE.TorusGeometry(0.165, 0.015, 10, 24),
     mats.carBodyTrim
   );
   fanRing.rotation.y = Math.PI / 2;
-  fanRing.position.set(1.76, 0.5, 0);
+  fanRing.position.set(1.78, 0.48, 0);
   radiatorGroup.add(radCore, radTopTank, fanRing);
   registerComponentGroup('cooling_radiator', radiatorGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 9B. 12V AGM Battery
   const batteryGroup = new THREE.Group();
-  const batBox = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.19, 0.17), mats.batteryCase);
-  batBox.position.set(1.42, 0.62, 0.52);
-  const batTop = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.025, 0.18), mats.caliperRed);
-  batTop.position.set(1.42, 0.72, 0.52);
-  const posTerm = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.03, 12), mats.copperBrass);
-  posTerm.position.set(1.35, 0.74, 0.57);
-  const negTerm = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.03, 12), mats.polishedChrome);
-  negTerm.position.set(1.49, 0.74, 0.57);
+  const batBox = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.17, 0.16), mats.batteryCase);
+  batBox.position.set(1.42, 0.61, 0.52);
+  const batTop = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.025, 0.17), mats.caliperRed);
+  batTop.position.set(1.42, 0.7, 0.52);
+  const posTerm = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.03, 12), mats.copperBrass);
+  posTerm.position.set(1.36, 0.72, 0.56);
+  const negTerm = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.03, 12), mats.polishedChrome);
+  negTerm.position.set(1.48, 0.72, 0.56);
   batteryGroup.add(batBox, batTop, posTerm, negTerm);
   registerComponentGroup('battery', batteryGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 9C. Saddle Fuel Tank & Fuel Line
   const fuelTankGroup = new THREE.Group();
-  const tankLeft = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.2, 0.42), mats.fuelTankPolymer);
-  tankLeft.position.set(-0.92, 0.3, 0.34);
-  const tankRight = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.2, 0.42), mats.fuelTankPolymer);
-  tankRight.position.set(-0.92, 0.3, -0.34);
-  const pumpUnit = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.06, 16), mats.springBlue);
-  pumpUnit.position.set(-0.92, 0.42, 0.34);
+  const tankLeft = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.4), mats.fuelTankPolymer);
+  tankLeft.position.set(-1.02, 0.3, 0.34);
+  const tankRight = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.4), mats.fuelTankPolymer);
+  tankRight.position.set(-1.02, 0.3, -0.34);
+  const pumpUnit = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 16), mats.copperBrass);
+  pumpUnit.position.set(-1.02, 0.41, 0.34);
   fuelTankGroup.add(tankLeft, tankRight, pumpUnit);
   registerComponentGroup('fuel_tank', fuelTankGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 9D. 4-into-1 Exhaust System, Catalytic Converter & Twin Rear Muffler
   const exhaustGroup = new THREE.Group();
   cylXPositions.forEach((cx) => {
     const headerCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(cx, crankAxisY + 0.26, -0.15),
       new THREE.Vector3(cx, crankAxisY + 0.12, -0.34),
-      new THREE.Vector3(0.82, 0.22, -0.26),
+      new THREE.Vector3(0.82, 0.2, -0.26),
     ]);
     const headerTube = new THREE.Mesh(
-      new THREE.TubeGeometry(headerCurve, 18, 0.018, 8, false),
+      new THREE.TubeGeometry(headerCurve, 18, 0.017, 8, false),
       mats.exhaustInox
     );
     exhaustGroup.add(headerTube);
   });
 
   const mainExhaustCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.82, 0.22, -0.26),
-    new THREE.Vector3(0.15, 0.19, -0.22),
-    new THREE.Vector3(-0.95, 0.19, -0.22),
+    new THREE.Vector3(0.82, 0.2, -0.26),
+    new THREE.Vector3(0.15, 0.17, -0.24),
+    new THREE.Vector3(-0.95, 0.17, -0.24),
     new THREE.Vector3(-1.82, 0.24, -0.32),
   ]);
   const mainPipe = new THREE.Mesh(
-    new THREE.TubeGeometry(mainExhaustCurve, 32, 0.028, 10, false),
+    new THREE.TubeGeometry(mainExhaustCurve, 32, 0.026, 10, false),
     mats.exhaustInox
   );
   const catalyticConverter = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.058, 0.058, 0.36, 16),
+    new THREE.CylinderGeometry(0.052, 0.052, 0.32, 16),
     mats.copperBrass
   );
   catalyticConverter.rotation.z = Math.PI / 2;
-  catalyticConverter.position.set(0.28, 0.19, -0.22);
+  catalyticConverter.position.set(0.28, 0.17, -0.24);
 
   const rearMuffler = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.085, 0.085, 0.42, 16),
+    new THREE.CylinderGeometry(0.075, 0.075, 0.42, 16),
     mats.machinedSteel
   );
   rearMuffler.rotation.x = Math.PI / 2;
-  rearMuffler.position.set(-1.74, 0.26, 0);
+  rearMuffler.position.set(-1.76, 0.26, 0);
 
-  [-0.45, 0.45].forEach((tz) => {
+  [-0.48, 0.48].forEach((tz) => {
     const tip = new THREE.Mesh(
       new THREE.CylinderGeometry(0.036, 0.036, 0.16, 16),
       mats.polishedChrome
     );
     tip.rotation.z = Math.PI / 2;
-    tip.position.set(-1.98, 0.26, tz);
+    tip.position.set(-2.0, 0.26, tz);
     exhaustGroup.add(tip);
   });
 
@@ -1202,169 +1303,455 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
   registerComponentGroup('exhaust_system', exhaustGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
 
   // ============================================================================
-  // 10. EXTERIOR CAR BODY PANELS (Independently Selectable & Hideable / X-Ray Capable)
+  // 11. UPGRADED GRAND TOURER HYBRID FASTBACK EXTERIOR BODYWORK & COCKPIT
   // ============================================================================
-  // 10A. Front Hood (Capot Avant: X = +0.8 .. +1.95)
+  // 11A. Sculpted Aerodynamic Front Hood with Power Dome & Hybrid Ribbing
   const hoodGroup = new THREE.Group();
   const hoodShape = new THREE.Shape();
-  hoodShape.moveTo(0.75, 0.94);
-  hoodShape.quadraticCurveTo(1.38, 0.91, 1.92, 0.72);
-  hoodShape.lineTo(1.9, 0.68);
-  hoodShape.quadraticCurveTo(1.35, 0.87, 0.75, 0.9);
+  hoodShape.moveTo(0.68, 0.94);
+  hoodShape.bezierCurveTo(1.12, 0.93, 1.58, 0.85, 1.98, 0.67);
+  hoodShape.lineTo(1.96, 0.63);
+  hoodShape.bezierCurveTo(1.56, 0.81, 1.1, 0.89, 0.68, 0.9);
   hoodShape.closePath();
-  const hoodGeo = new THREE.ExtrudeGeometry(hoodShape, {
-    depth: 1.44,
+
+  const hoodCenterGeo = new THREE.ExtrudeGeometry(hoodShape, {
+    depth: 1.24,
     bevelEnabled: true,
-    bevelThickness: 0.03,
-    bevelSize: 0.02,
+    bevelThickness: 0.05,
+    bevelSize: 0.035,
+    bevelSegments: 4,
+    curveSegments: 24,
   });
-  hoodGeo.translate(0, 0, -0.72);
-  const hoodMesh = new THREE.Mesh(hoodGeo, mats.carBodyPaint);
-  hoodGroup.add(hoodMesh);
+  hoodCenterGeo.translate(0, 0, -0.62);
+  const hoodMesh = new THREE.Mesh(hoodCenterGeo, mats.carBodyPaint);
+
+  // Sculpted Center Power Dome on Hood
+  const domeShape = new THREE.Shape();
+  domeShape.moveTo(0.76, 0.945);
+  domeShape.quadraticCurveTo(1.3, 0.93, 1.78, 0.75);
+  domeShape.lineTo(1.76, 0.72);
+  domeShape.quadraticCurveTo(1.28, 0.89, 0.76, 0.91);
+  domeShape.closePath();
+  const domeGeo = new THREE.ExtrudeGeometry(domeShape, {
+    depth: 0.52,
+    bevelEnabled: true,
+    bevelThickness: 0.04,
+    bevelSize: 0.025,
+    bevelSegments: 3,
+  });
+  domeGeo.translate(0, 0, -0.26);
+  const domeMesh = new THREE.Mesh(domeGeo, mats.carBodyAccent);
+
+  hoodGroup.add(hoodMesh, domeMesh);
   registerComponentGroup('front_hood', hoodGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 10B. Front & Rear Bumpers + Fenders (Pare-chocs Avant & Arrière)
+  // 11B. Aerodynamic Front Fascia, Flared Fenders, Side Skirts & Rear Diffuser (Bumpers & Body Fenders)
   const bumpersGroup = new THREE.Group();
-  const frontBumper = new THREE.Mesh(
-    new THREE.BoxGeometry(0.28, 0.36, 1.66),
-    mats.carBodyPaint
-  );
-  frontBumper.position.set(1.98, 0.44, 0);
-  const frontGrille = new THREE.Mesh(
-    new THREE.BoxGeometry(0.31, 0.2, 1.05),
+
+  // Front aero nose cone & lower carbon splitter
+  const noseShape = new THREE.Shape();
+  noseShape.moveTo(1.82, 0.24);
+  noseShape.lineTo(2.12, 0.24);
+  noseShape.quadraticCurveTo(2.18, 0.44, 2.0, 0.66);
+  noseShape.lineTo(1.82, 0.66);
+  noseShape.closePath();
+  const noseGeo = new THREE.ExtrudeGeometry(noseShape, {
+    depth: 1.54,
+    bevelEnabled: true,
+    bevelThickness: 0.06,
+    bevelSize: 0.04,
+    bevelSegments: 4,
+  });
+  noseGeo.translate(0, 0, -0.77);
+  const frontNose = new THREE.Mesh(noseGeo, mats.carBodyPaint);
+
+  const frontSplitter = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 0.035, 1.72),
     mats.carBodyTrim
   );
-  frontGrille.position.set(2.0, 0.42, 0);
+  frontSplitter.position.set(2.04, 0.21, 0);
 
-  const rearBumper = new THREE.Mesh(
-    new THREE.BoxGeometry(0.28, 0.38, 1.66),
-    mats.carBodyPaint
-  );
-  rearBumper.position.set(-1.98, 0.48, 0);
-  const rearDiffuser = new THREE.Mesh(
-    new THREE.BoxGeometry(0.3, 0.14, 1.24),
+  const frontIntakeGrille = new THREE.Mesh(
+    new THREE.BoxGeometry(0.18, 0.22, 1.16),
     mats.carBodyTrim
   );
-  rearDiffuser.position.set(-2.0, 0.32, 0);
+  frontIntakeGrille.position.set(2.08, 0.38, 0);
 
-  // Front and rear wheel arch fenders
-  [1.35, -1.35].forEach((fx) => {
-    [-0.82, 0.82].forEach((fz) => {
-      const arch = new THREE.Mesh(
-        new THREE.TorusGeometry(0.39, 0.055, 10, 20, Math.PI),
-        mats.carBodyPaint
-      );
-      arch.position.set(fx, 0.38, fz);
-      bumpersGroup.add(arch);
-    });
+  // Hybrid Cyan Aero Trim Strip on Front Splitter
+  const frontHybridStrip = new THREE.Mesh(
+    new THREE.BoxGeometry(0.33, 0.014, 1.68),
+    mats.hybridCyanAnodized
+  );
+  frontHybridStrip.position.set(2.05, 0.195, 0);
+
+  // Sculpted Left & Right Front and Rear Fender Haunches
+  const frontFenderShape = new THREE.Shape();
+  frontFenderShape.moveTo(0.68, 0.26);
+  frontFenderShape.lineTo(0.95, 0.26);
+  frontFenderShape.absarc(1.35, 0.34, 0.4, Math.PI, 0, true);
+  frontFenderShape.lineTo(1.98, 0.26);
+  frontFenderShape.lineTo(1.98, 0.67);
+  frontFenderShape.quadraticCurveTo(1.42, 0.89, 0.68, 0.93);
+  frontFenderShape.closePath();
+
+  const rearFenderShape = new THREE.Shape();
+  rearFenderShape.moveTo(-2.02, 0.28);
+  rearFenderShape.lineTo(-1.75, 0.28);
+  rearFenderShape.absarc(-1.35, 0.34, 0.4, Math.PI, 0, true);
+  rearFenderShape.lineTo(-0.72, 0.26);
+  rearFenderShape.lineTo(-0.72, 0.92);
+  rearFenderShape.quadraticCurveTo(-1.38, 0.96, -2.02, 0.78);
+  rearFenderShape.closePath();
+
+  const fenderExtrudeOpts = {
+    depth: 0.18,
+    bevelEnabled: true,
+    bevelThickness: 0.04,
+    bevelSize: 0.03,
+    bevelSegments: 3,
+  };
+  const fFenderGeo = new THREE.ExtrudeGeometry(frontFenderShape, fenderExtrudeOpts);
+  const rFenderGeo = new THREE.ExtrudeGeometry(rearFenderShape, fenderExtrudeOpts);
+
+  [-0.86, 0.68].forEach((zOff) => {
+    const ff = new THREE.Mesh(fFenderGeo, mats.carBodyPaint);
+    ff.position.set(0, 0, zOff);
+    const rf = new THREE.Mesh(rFenderGeo, mats.carBodyPaint);
+    rf.position.set(0, 0, zOff);
+    bumpersGroup.add(ff, rf);
   });
 
-  bumpersGroup.add(frontBumper, frontGrille, rearBumper, rearDiffuser);
+  // Sculpted Aerodynamic Side Skirts with Hybrid Cyan Fin
+  [-0.88, 0.88].forEach((sz) => {
+    const skirt = new THREE.Mesh(
+      new THREE.BoxGeometry(1.68, 0.08, 0.08),
+      mats.carBodyTrim
+    );
+    skirt.position.set(0, 0.22, sz);
+    const skirtAccent = new THREE.Mesh(
+      new THREE.BoxGeometry(1.66, 0.015, 0.09),
+      mats.hybridCyanAnodized
+    );
+    skirtAccent.position.set(0, 0.19, sz);
+    bumpersGroup.add(skirt, skirtAccent);
+  });
+
+  // Rear Bumper & Multi-Fin Diffuser
+  const rearBumperBody = new THREE.Mesh(
+    new THREE.BoxGeometry(0.26, 0.42, 1.62),
+    mats.carBodyPaint
+  );
+  rearBumperBody.position.set(-1.98, 0.54, 0);
+
+  const rearDiffuserBase = new THREE.Mesh(
+    new THREE.BoxGeometry(0.28, 0.16, 1.44),
+    mats.carBodyTrim
+  );
+  rearDiffuserBase.position.set(-2.0, 0.28, 0);
+
+  [-0.55, -0.28, 0, 0.28, 0.55].forEach((dfz) => {
+    const fin = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.14, 0.018),
+      mats.carBodyTrim
+    );
+    fin.position.set(-2.02, 0.26, dfz);
+    bumpersGroup.add(fin);
+  });
+
+  bumpersGroup.add(
+    frontNose,
+    frontSplitter,
+    frontIntakeGrille,
+    frontHybridStrip,
+    rearBumperBody,
+    rearDiffuserBase
+  );
   registerComponentGroup('bumpers', bumpersGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 10C. Side Doors (Portières Latérales)
+  // 11C. Sculpted Side Doors & Visible Interior Cockpit (Bucket Seats, Dashboard & Console)
   const doorsGroup = new THREE.Group();
   const doorShape = new THREE.Shape();
-  doorShape.moveTo(-0.85, 0.28);
-  doorShape.lineTo(0.75, 0.28);
-  doorShape.lineTo(0.75, 0.92);
-  doorShape.lineTo(-0.85, 0.88);
+  doorShape.moveTo(-0.74, 0.25);
+  doorShape.lineTo(0.7, 0.25);
+  doorShape.lineTo(0.7, 0.93);
+  doorShape.quadraticCurveTo(0.0, 0.9, -0.74, 0.92);
   doorShape.closePath();
+
   const doorGeo = new THREE.ExtrudeGeometry(doorShape, {
-    depth: 0.07,
+    depth: 0.09,
     bevelEnabled: true,
-    bevelSize: 0.015,
-    bevelThickness: 0.015,
+    bevelThickness: 0.025,
+    bevelSize: 0.02,
+    bevelSegments: 3,
   });
 
   const leftDoor = new THREE.Mesh(doorGeo, mats.carBodyPaint);
-  leftDoor.position.set(0, 0, 0.78);
+  leftDoor.position.set(0, 0, 0.77);
   const rightDoor = new THREE.Mesh(doorGeo, mats.carBodyPaint);
-  rightDoor.position.set(0, 0, -0.85);
+  rightDoor.position.set(0, 0, -0.86);
 
-  const handleGeo = new THREE.BoxGeometry(0.16, 0.03, 0.04);
+  const handleGeo = new THREE.BoxGeometry(0.18, 0.024, 0.035);
   const leftHandle = new THREE.Mesh(handleGeo, mats.polishedChrome);
-  leftHandle.position.set(-0.25, 0.78, 0.87);
+  leftHandle.position.set(-0.22, 0.78, 0.88);
   const rightHandle = new THREE.Mesh(handleGeo, mats.polishedChrome);
-  rightHandle.position.set(-0.25, 0.78, -0.87);
+  rightHandle.position.set(-0.22, 0.78, -0.88);
 
-  doorsGroup.add(leftDoor, rightDoor, leftHandle, rightHandle);
+  // Interior Cockpit visible through glass canopy (2 Sport Bucket Seats + Dashboard + Center Tunnel)
+  [-0.36, 0.36].forEach((seatZ) => {
+    const seatCushion = new THREE.Mesh(
+      new THREE.BoxGeometry(0.44, 0.09, 0.42),
+      mats.interiorCockpit
+    );
+    seatCushion.position.set(-0.12, 0.4, seatZ);
+
+    const seatBack = new THREE.Mesh(
+      new THREE.BoxGeometry(0.1, 0.56, 0.4),
+      mats.interiorCockpit
+    );
+    seatBack.position.set(-0.34, 0.68, seatZ);
+    seatBack.rotation.z = 0.22;
+
+    const headrest = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.16, 0.22),
+      mats.carBodyAccent
+    );
+    headrest.position.set(-0.41, 1.0, seatZ);
+    headrest.rotation.z = 0.18;
+
+    doorsGroup.add(seatCushion, seatBack, headrest);
+  });
+
+  const dashboardConsole = new THREE.Mesh(
+    new THREE.BoxGeometry(0.36, 0.24, 1.38),
+    mats.interiorCockpit
+  );
+  dashboardConsole.position.set(0.58, 0.82, 0);
+
+  const centerDisplay = new THREE.Mesh(
+    new THREE.BoxGeometry(0.03, 0.14, 0.26),
+    mats.hybridCyanAnodized
+  );
+  centerDisplay.position.set(0.42, 0.9, 0);
+  centerDisplay.rotation.z = -0.2;
+
+  doorsGroup.add(leftDoor, rightDoor, leftHandle, rightHandle, dashboardConsole, centerDisplay);
   registerComponentGroup('doors', doorsGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 10D. Windows, Windshield & Roof Canopy (Vitrages & Pare-brise)
+  // 11D. Panoramic Glass Canopy & Fastback Roofline Arches
   const windowsGroup = new THREE.Group();
   const cabinShape = new THREE.Shape();
-  cabinShape.moveTo(-1.35, 0.88);
-  cabinShape.quadraticCurveTo(-0.75, 1.38, -0.1, 1.38);
-  cabinShape.lineTo(0.25, 1.36);
-  cabinShape.quadraticCurveTo(0.65, 1.15, 0.8, 0.92);
-  cabinShape.lineTo(-1.35, 0.88);
+  cabinShape.moveTo(-1.42, 0.88);
+  cabinShape.bezierCurveTo(-0.95, 1.32, -0.35, 1.4, 0.15, 1.36);
+  cabinShape.bezierCurveTo(0.45, 1.32, 0.62, 1.12, 0.78, 0.92);
+  cabinShape.lineTo(-1.42, 0.88);
+  cabinShape.closePath();
+
   const cabinGeo = new THREE.ExtrudeGeometry(cabinShape, {
-    depth: 1.32,
+    depth: 1.24,
     bevelEnabled: true,
-    bevelSize: 0.03,
-    bevelThickness: 0.03,
+    bevelSize: 0.04,
+    bevelThickness: 0.04,
+    bevelSegments: 3,
+    curveSegments: 24,
   });
-  cabinGeo.translate(0, 0, -0.66);
+  cabinGeo.translate(0, 0, -0.62);
   const glassCanopy = new THREE.Mesh(cabinGeo, mats.automotiveGlass);
   glassCanopy.renderOrder = 5;
+
+  // Sculpted Fastback Roof Rails (A-Pillar to C-Pillar Arch)
+  const archShape = new THREE.Shape();
+  archShape.moveTo(-1.45, 0.87);
+  archShape.bezierCurveTo(-0.95, 1.34, -0.35, 1.42, 0.16, 1.38);
+  archShape.bezierCurveTo(0.46, 1.34, 0.64, 1.13, 0.8, 0.92);
+  archShape.lineTo(0.73, 0.92);
+  archShape.bezierCurveTo(0.58, 1.1, 0.42, 1.29, 0.14, 1.33);
+  archShape.bezierCurveTo(-0.35, 1.37, -0.92, 1.29, -1.38, 0.87);
+  archShape.closePath();
+
+  const archGeo = new THREE.ExtrudeGeometry(archShape, {
+    depth: 0.06,
+    bevelEnabled: true,
+    bevelSize: 0.01,
+    bevelThickness: 0.01,
+  });
+  [-0.66, 0.6].forEach((az) => {
+    const pillarArch = new THREE.Mesh(archGeo, mats.carBodyAccent);
+    pillarArch.position.set(0, 0, az);
+    windowsGroup.add(pillarArch);
+  });
+
   windowsGroup.add(glassCanopy);
   registerComponentGroup('windows', windowsGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 10E. Headlights & Taillights (Phares Avant & Feux Arrière)
+  // 11E. Matrix LED Headlights & Full-Width Rear LED Lightbar
   const lightsGroup = new THREE.Group();
   [-0.58, 0.58].forEach((lz) => {
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.11, 0.34), mats.headlightLens);
-    hl.position.set(1.94, 0.64, lz);
-    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.11, 0.38), mats.taillightLens);
-    tl.position.set(-1.96, 0.72, lz);
-    lightsGroup.add(hl, tl);
+    const hlHousing = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.1, 0.34),
+      mats.carBodyTrim
+    );
+    hlHousing.position.set(1.98, 0.61, lz);
+
+    const hlBlade = new THREE.Mesh(
+      new THREE.BoxGeometry(0.26, 0.045, 0.32),
+      mats.headlightLens
+    );
+    hlBlade.position.set(2.01, 0.63, lz);
+
+    const tlCluster = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.09, 0.38),
+      mats.taillightLens
+    );
+    tlCluster.position.set(-2.02, 0.72, lz);
+
+    lightsGroup.add(hlHousing, hlBlade, tlCluster);
   });
+
+  // Full-width horizontal rear LED lightbar connecting left and right taillights
+  const rearLightbar = new THREE.Mesh(
+    new THREE.BoxGeometry(0.1, 0.036, 1.48),
+    mats.taillightLens
+  );
+  rearLightbar.position.set(-2.03, 0.73, 0);
+  lightsGroup.add(rearLightbar);
+
   registerComponentGroup('lights', lightsGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 10F. Side Mirrors (Rétroviseurs Extérieurs)
+  // 11F. Sculpted Aerodynamic Side Mirrors
   const mirrorsGroup = new THREE.Group();
   [-0.92, 0.92].forEach((mz) => {
-    const mirrorHousing = new THREE.Mesh(
-      new THREE.BoxGeometry(0.14, 0.1, 0.18),
+    const sign = mz > 0 ? 1 : -1;
+    const stalk = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.08, 0.08),
+      mats.carBodyTrim
+    );
+    stalk.position.set(0.58, 0.91, mz - sign * 0.04);
+
+    const cap = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.085, 0.18),
       mats.carBodyPaint
     );
-    mirrorHousing.position.set(0.62, 0.96, mz);
-    mirrorsGroup.add(mirrorHousing);
+    cap.position.set(0.56, 0.96, mz);
+
+    const ledStrip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.145, 0.015, 0.16),
+      mats.hybridCyanAnodized
+    );
+    ledStrip.position.set(0.57, 0.96, mz + sign * 0.01);
+
+    mirrorsGroup.add(stalk, cap, ledStrip);
   });
   registerComponentGroup('side_mirrors', mirrorsGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
 
-  // 10G. Rear Trunk (Coffre Arrière)
+  // 11G. Fastback Rear Trunk & Ducktail Aero Spoiler
   const trunkGroup = new THREE.Group();
   const trunkShape = new THREE.Shape();
-  trunkShape.moveTo(-1.95, 0.76);
-  trunkShape.quadraticCurveTo(-1.55, 0.88, -1.15, 0.92);
-  trunkShape.lineTo(-1.15, 0.88);
-  trunkShape.quadraticCurveTo(-1.55, 0.84, -1.95, 0.72);
+  trunkShape.moveTo(-2.0, 0.78);
+  trunkShape.quadraticCurveTo(-1.55, 0.9, -1.08, 0.94);
+  trunkShape.lineTo(-1.08, 0.9);
+  trunkShape.quadraticCurveTo(-1.55, 0.86, -2.0, 0.74);
   trunkShape.closePath();
+
   const trunkGeo = new THREE.ExtrudeGeometry(trunkShape, {
-    depth: 1.4,
+    depth: 1.32,
     bevelEnabled: true,
-    bevelSize: 0.02,
-    bevelThickness: 0.02,
+    bevelSize: 0.025,
+    bevelThickness: 0.025,
   });
-  trunkGeo.translate(0, 0, -0.7);
+  trunkGeo.translate(0, 0, -0.66);
   const trunkMesh = new THREE.Mesh(trunkGeo, mats.carBodyPaint);
-  trunkGroup.add(trunkMesh);
+
+  const aeroSpoiler = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.045, 1.46),
+    mats.carBodyAccent
+  );
+  aeroSpoiler.position.set(-1.96, 0.82, 0);
+  aeroSpoiler.rotation.z = -0.22;
+
+  trunkGroup.add(trunkMesh, aeroSpoiler);
   registerComponentGroup('trunk', trunkGroup, componentGroups, basePositions, selectableMeshes, rootGroup);
 
   // ============================================================================
-  // 11. DRIVETRAIN ENERGY FLOW PULSES (Engine → Flywheel → Clutch → Gearbox → Driveshaft → Diff → Wheels)
+  // 12. DUAL-SOURCE HYBRID ENERGY-FLOW VISUALIZATION & COMPONENT ACTIVATION INDICATORS
   // ============================================================================
   const powerFlowGroup = new THREE.Group();
-  const powerFlowNodes: THREE.Mesh[] = [];
-  const pulseGeo = new THREE.SphereGeometry(0.032, 12, 12);
 
-  for (let i = 0; i < 18; i++) {
-    const pulse = new THREE.Mesh(pulseGeo, mats.powerFlowPulse);
-    powerFlowNodes.push(pulse);
-    powerFlowGroup.add(pulse);
+  // Path A: Gasoline / Thermal Fuel Energy Line (Fuel Tank -> Engine -> Clutch/Gearbox -> Driveshaft -> Rear Wheels)
+  const thermalCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-1.02, 0.36, 0.34),
+    new THREE.Vector3(0.4, 0.38, 0.28),
+    new THREE.Vector3(1.35, 0.56, 0),
+    new THREE.Vector3(0.75, 0.42, 0),
+    new THREE.Vector3(0.2, 0.42, 0),
+    new THREE.Vector3(-1.35, 0.36, 0),
+  ]);
+  const thermalFlowConduit = new THREE.Mesh(
+    new THREE.TubeGeometry(thermalCurve, 48, 0.018, 8, false),
+    mats.thermalLineMat
+  );
+
+  // Path B: Electric Hybrid Energy Line (Hybrid Battery -> PCU -> Electric Motor -> Driveshaft -> Rear Wheels)
+  const electricCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.45, 0.32, -0.22),
+    new THREE.Vector3(1.08, 0.68, -0.46),
+    new THREE.Vector3(-0.18, 0.48, 0),
+    new THREE.Vector3(-1.35, 0.36, 0),
+  ]);
+  const electricFlowConduit = new THREE.Mesh(
+    new THREE.TubeGeometry(electricCurve, 44, 0.019, 8, false),
+    mats.electricLineMat
+  );
+
+  // 3D Component Activation Indicator Rings (Moteur thermique, Moteur électrique, Batterie HV)
+  const thermalRingGeo = new THREE.RingGeometry(0.36, 0.41, 36);
+  thermalRingGeo.rotateX(-Math.PI / 2);
+  const thermalActivationRing = new THREE.Mesh(thermalRingGeo, mats.thermalFlowPulse);
+  thermalActivationRing.position.set(1.25, 0.16, 0);
+
+  const electricRingGeo = new THREE.RingGeometry(0.22, 0.265, 32);
+  electricRingGeo.rotateX(-Math.PI / 2);
+  const electricActivationRing = new THREE.Mesh(electricRingGeo, mats.electricFlowPulse);
+  electricActivationRing.position.set(-0.18, 0.17, 0);
+
+  const batteryRingGeo = new THREE.RingGeometry(0.54, 0.59, 36);
+  batteryRingGeo.rotateX(-Math.PI / 2);
+  const batteryActivationRing = new THREE.Mesh(batteryRingGeo, mats.electricFlowPulse);
+  batteryActivationRing.position.set(-0.45, 0.15, 0);
+
+  powerFlowGroup.add(
+    thermalFlowConduit,
+    electricFlowConduit,
+    thermalActivationRing,
+    electricActivationRing,
+    batteryActivationRing
+  );
+
+  // Directional 3D Arrow Cones + Glowing Particle Cores along both energy paths
+  const thermalPulseNodes: THREE.Group[] = [];
+  const electricPulseNodes: THREE.Group[] = [];
+  const pulseSphereGeo = new THREE.SphereGeometry(0.036, 12, 12);
+  const arrowConeGeo = new THREE.ConeGeometry(0.046, 0.11, 12);
+  // Rotate cone so its tip points along +Z for Object3D.lookAt()
+  arrowConeGeo.rotateX(Math.PI / 2);
+
+  for (let i = 0; i < 12; i++) {
+    const tGroup = new THREE.Group();
+    const tSphere = new THREE.Mesh(pulseSphereGeo, mats.thermalFlowPulse);
+    const tArrow = new THREE.Mesh(arrowConeGeo, mats.thermalFlowPulse);
+    tArrow.position.z = 0.02;
+    tGroup.add(tSphere, tArrow);
+    thermalPulseNodes.push(tGroup);
+    powerFlowGroup.add(tGroup);
+
+    const eGroup = new THREE.Group();
+    const eSphere = new THREE.Mesh(pulseSphereGeo, mats.electricFlowPulse);
+    const eArrow = new THREE.Mesh(arrowConeGeo, mats.electricFlowPulse);
+    eArrow.position.z = 0.02;
+    eGroup.add(eSphere, eArrow);
+    electricPulseNodes.push(eGroup);
+    powerFlowGroup.add(eGroup);
   }
+
   rootGroup.add(powerFlowGroup);
 
   return {
@@ -1381,6 +1768,8 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
     intakeValves,
     exhaustValves,
     timingPulleys,
+    electricRotorNode,
+    batteryChargeBars,
     flywheelNode,
     clutchDiscNode,
     pressurePlateNode,
@@ -1408,15 +1797,64 @@ export function buildCompleteVehicleRig(mats: AutoLabMaterialLibrary): AnimatedV
     steeringWheelNode,
     steeringRackBar,
     powerFlowGroup,
-    powerFlowNodes,
+    thermalFlowConduit,
+    electricFlowConduit,
+    thermalPulseNodes,
+    electricPulseNodes,
+    thermalActivationRing,
+    electricActivationRing,
+    batteryActivationRing,
   };
 }
 
-// Pre-allocated scratch Vector3 to avoid GC in render loop
 const _targetOffset = new THREE.Vector3();
+const _lookTarget = new THREE.Vector3();
+
+function evaluateThermalPathPoint(t: number, idx: number, out: THREE.Vector3): void {
+  if (t < 0.35) {
+    const seg = t / 0.35;
+    out.set(
+      THREE.MathUtils.lerp(-1.02, 1.35, seg),
+      0.38 + Math.sin(seg * Math.PI) * 0.16,
+      THREE.MathUtils.lerp(0.34, 0, seg)
+    );
+  } else if (t < 0.78) {
+    const seg = (t - 0.35) / 0.43;
+    out.set(THREE.MathUtils.lerp(1.35, -1.35, seg), 0.41, 0);
+  } else {
+    const seg = (t - 0.78) / 0.22;
+    const side = idx % 2 === 0 ? 1 : -1;
+    out.set(-1.35, 0.35, side * seg * 0.8);
+  }
+}
+
+function evaluateElectricPathPoint(t: number, idx: number, out: THREE.Vector3): void {
+  if (t < 0.3) {
+    const seg = t / 0.3;
+    out.set(
+      THREE.MathUtils.lerp(-0.45, 1.08, seg),
+      THREE.MathUtils.lerp(0.32, 0.68, seg),
+      THREE.MathUtils.lerp(-0.22, -0.46, seg)
+    );
+  } else if (t < 0.58) {
+    const seg = (t - 0.3) / 0.28;
+    out.set(
+      THREE.MathUtils.lerp(1.08, -0.18, seg),
+      THREE.MathUtils.lerp(0.68, 0.48, seg),
+      THREE.MathUtils.lerp(-0.46, 0, seg)
+    );
+  } else if (t < 0.82) {
+    const seg = (t - 0.58) / 0.24;
+    out.set(THREE.MathUtils.lerp(-0.18, -1.35, seg), 0.38, 0);
+  } else {
+    const seg = (t - 0.82) / 0.18;
+    const side = idx % 2 === 0 ? 1 : -1;
+    out.set(-1.35, 0.35, side * seg * 0.8);
+  }
+}
 
 /**
- * Per-frame zero-allocation mechanical animation updater.
+ * Per-frame zero-allocation mechanical & hybrid energy-flow animation updater.
  */
 export function updateVehicleMechanicalAnimation(
   rig: AnimatedVehicleRig,
@@ -1441,7 +1879,28 @@ export function updateVehicleMechanicalAnimation(
   rig.timingPulleys[1].rotation.x = crankAngleRad * 0.5;
   rig.timingPulleys[2].rotation.x = crankAngleRad * 0.5;
 
-  // 2. Pistons, Connecting Rods, Combustion Spark & Valves
+  // 2. Electric Traction Motor Rotor rotation & Hybrid Battery 6-cell charge state visualization
+  if (telemetry.electricFlowActive || telemetry.regenerativeFlowActive) {
+    rig.electricRotorNode.rotation.x = outputAngleRad * 1.4;
+  }
+  mats.hybridCyanAnodized.emissiveIntensity =
+    telemetry.electricFlowActive || telemetry.regenerativeFlowActive ? 0.78 : 0.16;
+
+  const activeCellsCount = Math.max(
+    1,
+    Math.min(6, Math.ceil((state.batteryChargePercent / 100) * 6))
+  );
+  rig.batteryChargeBars.forEach((cellMesh, cellIdx) => {
+    const isChargedCell = cellIdx < activeCellsCount;
+    cellMesh.scale.y = isChargedCell ? 1.0 : 0.45;
+  });
+  mats.hybridBatteryCell.emissiveIntensity = telemetry.regenerativeFlowActive
+    ? 0.45 + Math.sin(elapsedSec * 7) * 0.25
+    : telemetry.electricFlowActive
+    ? 0.45
+    : 0.18;
+
+  // 3. Pistons, Connecting Rods, Combustion Spark & Valves
   for (let i = 0; i < 4; i++) {
     const cyl = cylinders[i];
     const pNode = rig.pistonNodes[i];
@@ -1452,27 +1911,28 @@ export function updateVehicleMechanicalAnimation(
     rNode.rotation.x = cyl.rodAngleRad;
 
     const glowMat = rig.combustionGlows[i].material as THREE.MeshBasicMaterial;
-    glowMat.opacity = state.engineRunning ? cyl.combustionIntensity * 0.85 : 0;
+    glowMat.opacity =
+      state.engineRunning && telemetry.effectiveEngineRpm > 0
+        ? cyl.combustionIntensity * 0.85
+        : 0;
 
-    // Valve lift downward along stem axis
-    rig.intakeValves[i].position.y = crankAxisY + 0.34 - cyl.intakeValveLift * 0.024;
-    rig.exhaustValves[i].position.y = crankAxisY + 0.34 - cyl.exhaustValveLift * 0.024;
+    rig.intakeValves[i].position.y = crankAxisY + 0.27 - cyl.intakeValveLift * 0.022;
+    rig.exhaustValves[i].position.y = crankAxisY + 0.27 - cyl.exhaustValveLift * 0.022;
   }
 
-  // 3. Clutch System (Flywheel, Clutch Disc, Pressure Plate, Diaphragm, Release Bearing, Pedal)
+  // 4. Clutch System
   rig.flywheelNode.rotation.x = crankAngleRad;
   rig.clutchDiscNode.rotation.x = inputAngleRad;
   rig.pressurePlateNode.rotation.x = crankAngleRad;
   rig.diaphragmSpringNode.rotation.x = crankAngleRad;
 
-  // Axial separation when clutch pedal is depressed
   const clutchNorm = state.clutchPedal / 100;
   rig.releaseBearingNode.position.x = 0.6 + clutchNorm * 0.045;
   rig.pressurePlateNode.position.x = 0.71 - clutchNorm * 0.032;
   rig.clutchDiscNode.position.x = 0.77 - clutchNorm * 0.016;
   rig.clutchPedalArm.rotation.z = -clutchNorm * 0.48;
 
-  // 4. Manual Gearbox Shafts & Synchronizers
+  // 5. Manual Gearbox Shafts & Synchronizers
   rig.inputShaftNode.rotation.x = inputAngleRad;
   rig.layshaftNode.rotation.x = -inputAngleRad * 0.78;
   rig.outputShaftNode.rotation.x = outputAngleRad;
@@ -1486,28 +1946,35 @@ export function updateVehicleMechanicalAnimation(
     sleeve.position.x = THREE.MathUtils.damp(sleeve.position.x, baseX + offset, 12, dt);
   });
 
-  // Gear lever tilt visual feedback
   const leverTiltX =
     state.gear === '1' || state.gear === '3' || state.gear === '5'
       ? 0.24
       : state.gear === '2' || state.gear === '4' || state.gear === '6' || state.gear === 'R'
       ? -0.24
       : 0;
-  rig.gearLeverNode.rotation.z = THREE.MathUtils.damp(rig.gearLeverNode.rotation.z, leverTiltX, 12, dt);
+  rig.gearLeverNode.rotation.z = THREE.MathUtils.damp(
+    rig.gearLeverNode.rotation.z,
+    leverTiltX,
+    12,
+    dt
+  );
 
-  // 5. Drivetrain (Driveshaft, Differential Crown & Axles)
+  // 6. Drivetrain
   rig.driveshaftNode.rotation.x = outputAngleRad;
   rig.diffCrownNode.rotation.z = wheelAngleRad;
   rig.axleNodes.forEach((axle) => {
     axle.rotation.z = -wheelAngleRad;
   });
 
-  // 6. Braking System (Brake Pedal, Hydraulic Pressure Glow, Brake Pads Clamping, Disc Rotation & Thermal Glow)
+  // 7. Braking & Headlights / Brake Taillights
   const brakeNorm = state.brakePedal / 100;
   rig.brakePedalArm.rotation.z = -brakeNorm * 0.45;
   mats.hydraulicLine.emissiveIntensity = 0.25 + brakeNorm * 2.2;
 
-  // Thermal glow on brake discs under heavy braking while moving
+  mats.headlightLens.emissiveIntensity = state.headlightsOn ? 2.2 : 0.15;
+  mats.taillightLens.emissiveIntensity =
+    (state.headlightsOn ? 1.2 : 0.25) + (brakeNorm > 0.05 ? 2.4 : 0);
+
   const thermalFactor = Math.min(1, Math.max(0, (telemetry.brakeDiscTempC - 60) / 300));
   mats.brakeDiscIron.emissive.setRGB(thermalFactor * 0.85, thermalFactor * 0.22, 0);
   mats.brakeDiscIron.emissiveIntensity = thermalFactor * 1.4;
@@ -1528,8 +1995,8 @@ export function updateVehicleMechanicalAnimation(
     );
   }
 
-  // 7. Suspension & Ackermann Steering
-  rig.steeringWheelNode.rotation.x = (state.steeringAngleDeg * Math.PI) / 180 * 4.5;
+  // 8. Suspension & Ackermann Steering
+  rig.steeringWheelNode.rotation.x = ((state.steeringAngleDeg * Math.PI) / 180) * 4.5;
   rig.steeringRackBar.position.z = (state.steeringAngleDeg / 35) * 0.085;
   rig.frontSteeringPivots[0].rotation.y = telemetry.ackermannLeftWheelRad;
   rig.frontSteeringPivots[1].rotation.y = telemetry.ackermannRightWheelRad;
@@ -1540,7 +2007,6 @@ export function updateVehicleMechanicalAnimation(
     carrier.position.y = (carrier.userData.baseY as number) + dispY;
     rig.wheelSpinGroups[i].rotation.z = -wheelAngleRad;
 
-    // Compress/stretch helical spring & telescopic shock absorber
     const springScaleY = Math.max(0.65, Math.min(1.35, 1 - dispY * 4.2));
     rig.springMeshes[i].scale.y = springScaleY;
     rig.damperLowerCylinders[i].position.y =
@@ -1551,26 +2017,64 @@ export function updateVehicleMechanicalAnimation(
     arm.rotation.x = signZ * dispY * 2.8;
   }
 
-  // 8. Animated Drivetrain Power-Flow Visualization
-  rig.powerFlowGroup.visible = state.powerFlowVisible && telemetry.powerTransferActive;
+  // 9. Dual-Source Hybrid Energy-Flow Visualization & Component Activation Rings
+  rig.powerFlowGroup.visible = state.powerFlowVisible && state.engineRunning;
   if (rig.powerFlowGroup.visible) {
-    const flowSpeed = Math.sign(GEAR_SPECS[state.gear].ratio || 1) * (1.2 + Math.abs(telemetry.wheelRpm) * 0.015);
-    rig.powerFlowNodes.forEach((node, idx) => {
-      const t = (((idx / rig.powerFlowNodes.length) + elapsedSec * flowSpeed * 0.25) % 1 + 1) % 1;
-      // Path from Engine (+1.45) -> Clutch (+0.75) -> Gearbox (+0.2) -> Driveshaft (-0.6) -> Diff (-1.35) -> Rear Wheels (-1.35, ±0.75)
-      if (t < 0.72) {
-        const seg = t / 0.72;
-        const x = THREE.MathUtils.lerp(1.45, -1.35, seg);
-        node.position.set(x, 0.38, 0);
-      } else {
-        const seg = (t - 0.72) / 0.28;
-        const side = idx % 2 === 0 ? 1 : -1;
-        node.position.set(-1.35, 0.35, side * seg * 0.78);
-      }
+    const showThermal = telemetry.thermalFlowActive;
+    const showElectric = telemetry.electricFlowActive || telemetry.regenerativeFlowActive;
+    const isRegen = telemetry.regenerativeFlowActive;
+
+    rig.thermalFlowConduit.visible = showThermal;
+    rig.electricFlowConduit.visible = showElectric;
+
+    // Component Activation Indicator Rings
+    rig.thermalActivationRing.visible = showThermal;
+    rig.electricActivationRing.visible = showElectric;
+    rig.batteryActivationRing.visible = showElectric;
+    rig.electricActivationRing.material = isRegen ? mats.regenFlowPulse : mats.electricFlowPulse;
+    rig.batteryActivationRing.material = isRegen ? mats.regenFlowPulse : mats.electricFlowPulse;
+
+    const pulseScale = 1 + Math.sin(elapsedSec * 5.5) * 0.05;
+    rig.thermalActivationRing.scale.set(pulseScale, 1, pulseScale);
+    rig.electricActivationRing.scale.set(pulseScale, 1, pulseScale);
+    rig.batteryActivationRing.scale.set(pulseScale, 1, pulseScale);
+
+    // Update electric pulse & directional arrow color (Blue/Cyan for traction, Emerald Green for Regenerative Braking)
+    const activeElecMat = isRegen ? mats.regenFlowPulse : mats.electricFlowPulse;
+    rig.electricPulseNodes.forEach((nodeGroup) => {
+      nodeGroup.children.forEach((child) => {
+        (child as THREE.Mesh).material = activeElecMat;
+      });
+    });
+
+    const speedFactor = 0.32 + Math.min(1.35, Math.abs(telemetry.wheelRpm) * 0.0028);
+
+    // Animate Thermal Orange/Amber Directional Arrows: Fuel Tank -> Engine -> Gearbox -> Diff -> Wheels
+    rig.thermalPulseNodes.forEach((nodeGroup, idx) => {
+      nodeGroup.visible = showThermal;
+      if (!showThermal) return;
+      const t = (((idx / rig.thermalPulseNodes.length) + elapsedSec * speedFactor) % 1 + 1) % 1;
+      const tNext = (t + 0.025) % 1;
+      evaluateThermalPathPoint(t, idx, nodeGroup.position);
+      evaluateThermalPathPoint(tNext, idx, _lookTarget);
+      nodeGroup.lookAt(_lookTarget);
+    });
+
+    // Animate Electric Blue / Regen Green Directional Arrows: Battery <-> PCU <-> Electric Motor <-> Diff <-> Wheels
+    rig.electricPulseNodes.forEach((nodeGroup, idx) => {
+      nodeGroup.visible = showElectric;
+      if (!showElectric) return;
+      const dir = isRegen ? -1 : 1;
+      const t =
+        (((idx / rig.electricPulseNodes.length) + elapsedSec * speedFactor * dir) % 1 + 1) % 1;
+      const tNext = (((t + 0.025 * dir) % 1) + 1) % 1;
+      evaluateElectricPathPoint(t, idx, nodeGroup.position);
+      evaluateElectricPathPoint(tNext, idx, _lookTarget);
+      nodeGroup.lookAt(_lookTarget);
     });
   }
 
-  // 9. Smooth Exploded View & Component Visibility / Isolation / X-Ray Damping
+  // 10. Smooth Exploded View & Component Visibility / Isolation / X-Ray Damping
   const explodeNorm = state.explodedViewFactor / 100;
   const exteriorCategories = new Set([
     'front_hood',
@@ -1582,13 +2086,17 @@ export function updateVehicleMechanicalAnimation(
     'trunk',
   ]);
 
-  // Apply X-ray opacity to exterior paint
   const wantTransparent = state.xrayMode;
   if (mats.carBodyPaint.transparent !== wantTransparent) {
     mats.carBodyPaint.transparent = wantTransparent;
     mats.carBodyPaint.opacity = wantTransparent ? 0.22 : 1.0;
     mats.carBodyPaint.depthWrite = !wantTransparent;
     mats.carBodyPaint.needsUpdate = true;
+
+    mats.carBodyAccent.transparent = wantTransparent;
+    mats.carBodyAccent.opacity = wantTransparent ? 0.25 : 1.0;
+    mats.carBodyAccent.depthWrite = !wantTransparent;
+    mats.carBodyAccent.needsUpdate = true;
 
     mats.chassisSteel.transparent = wantTransparent;
     mats.chassisSteel.opacity = wantTransparent ? 0.42 : 1.0;
@@ -1600,9 +2108,6 @@ export function updateVehicleMechanicalAnimation(
     const basePos = rig.basePositions.get(info.id);
     if (!grp || !basePos) return;
 
-    // Visibility rules:
-    // 1. If isolatedComponentId is set, only show that component
-    // 2. Otherwise if hideExteriorBody is true (or in dedicated internal labs), hide exterior shell panels
     let shouldShow = true;
     if (state.isolatedComponentId) {
       shouldShow = state.isolatedComponentId === info.id;
@@ -1611,7 +2116,6 @@ export function updateVehicleMechanicalAnimation(
     }
     grp.visible = shouldShow;
 
-    // Smooth exponential damping for Exploded View offset
     _targetOffset.set(
       basePos.x + info.explodeVector[0] * explodeNorm,
       basePos.y + info.explodeVector[1] * explodeNorm,
